@@ -1,5 +1,7 @@
 using System.ComponentModel.DataAnnotations;
+using System.Net;
 using System.Security.Claims;
+using System.Text;
 using System.Text.Json;
 using iucs.meettomanage.api.Services;
 using iucs.meettomanage.api.Marketing;
@@ -21,7 +23,8 @@ namespace iucs.meettomanage.api.Controllers;
 [ApiController]
 [Route("api/marketing/webinars")]
 public sealed class WebinarsController(
-    MeetToManageDbContext db, IBlogService publishing, IJitsiTokenService jitsi, IShortLinkService shortLinks) : ControllerBase
+    MeetToManageDbContext db, IBlogService publishing, IJitsiTokenService jitsi, IShortLinkService shortLinks,
+    IEmailSender? email = null) : ControllerBase
 {
     private const string Prefix = BlogService.WebinarSlugPrefix;
     private const string AcademyWebinarSlug = "m2m-webinar-882af77ca6cf4ffcb9bd2dc5aa2f4712";
@@ -43,11 +46,13 @@ public sealed class WebinarsController(
         [MaxLength(100)] string? HostName = null,
         [MaxLength(100)] string? HostRole = null,
         [MaxLength(120)] string? TeamName = null,
-        [MaxLength(MaxHostPhotoDataLength)] string? HostPhoto = null);
+        [MaxLength(MaxHostPhotoDataLength)] string? HostPhoto = null,
+        [MaxLength(500)] string? RecordingUrl = null,
+        bool ReplayPublished = false);
 
     public sealed record WebinarDetails(string Description, string Benefits, string Offers, DateTimeOffset Start,
         DateTimeOffset End, string? BannerImage = null, string? HostName = null, string? HostRole = null,
-        string? TeamName = null, string? HostPhoto = null);
+        string? TeamName = null, string? HostPhoto = null, string? RecordingUrl = null, bool ReplayPublished = false);
     public sealed record Webinar(
         Guid Id, string Slug, string Title, string Excerpt, bool IsPublished, WebinarDetails Details);
 
@@ -120,6 +125,7 @@ public sealed class WebinarsController(
             AcademyName = input.AcademyName,
             VisitorId = input.VisitorId,
             Source = "webinar",
+            Medium = string.IsNullOrWhiteSpace(input.Source) ? input.Medium : input.Source,
             Campaign = webinar.Slug,
             LandingPath = $"/webinars/{webinar.Slug}",
             Message = $"Webinar registration for {webinar.Title} (starts {webinar.Details.Start:O})"
@@ -127,6 +133,21 @@ public sealed class WebinarsController(
         Response.Headers.CacheControl = "no-store";
         var joinUrl = await JoinUrl(webinar.Id, moderator: false, expiresAtUtc: webinar.Details.End.UtcDateTime,
             cancellationToken: cancellationToken, requireSigned: true);
+        if (email is not null && PlatformDemoRequestService.LooksLikeEmail(input.WorkEmail))
+        {
+            try
+            {
+                var safeTitle = WebUtility.HtmlEncode(webinar.Title);
+                var safeName = WebUtility.HtmlEncode(input.FullName.Trim());
+                var safeWhen = WebUtility.HtmlEncode(webinar.Details.Start.ToOffset(TimeSpan.FromMinutes(330)).ToString("dddd, d MMMM yyyy 'at' h:mm tt 'IST'"));
+                var join = joinUrl is null ? "<p>The webinar team will share joining instructions before the session.</p>" : $"<p><a href=\"{WebUtility.HtmlEncode(joinUrl)}\" style=\"display:inline-block;padding:12px 18px;background:#b53b0c;color:#fff;text-decoration:none;border-radius:8px;font-weight:700\">Join the webinar</a></p>";
+                await email.SendAsync(input.WorkEmail!, $"You're registered: {webinar.Title}", $"<p>Hi {safeName},</p><p>Your place is confirmed for <strong>{safeTitle}</strong>.</p><p>{safeWhen}</p>{join}<p>Keep this email for the session.</p>", cancellationToken);
+            }
+            catch (Exception) when (!cancellationToken.IsCancellationRequested)
+            {
+                // The registration and lead are already safely stored; SMTP must never make RSVP fail.
+            }
+        }
         return joinUrl is null ? NoContent() : Ok(new { joinUrl });
     }
 
@@ -213,12 +234,40 @@ public sealed class WebinarsController(
     }
 
     [Authorize(Roles = Marketing)]
+    [HttpGet("manage/{id:guid}/registrations.csv")]
+    public async Task<IActionResult> ExportRegistrations(Guid id, [FromServices] CrmAccess crm, CancellationToken cancellationToken)
+    {
+        var webinar = Map(await Events.FirstOrDefaultAsync(post => post.Id == id, cancellationToken));
+        if (webinar is null) return NotFound();
+        var registrations = db.PlatformDemoRequests.AsNoTracking()
+            .Where(lead => lead.Source == "webinar" && lead.Campaign == webinar.Slug && lead.ArchivedAtUtc == null);
+        if (await crm.VisibleToAsync(cancellationToken) is { } userId)
+            registrations = registrations.Where(lead => lead.AssignedToUserId == null || lead.AssignedToUserId == userId);
+        var rows = await registrations.OrderByDescending(lead => lead.CreatedAtUtc).Select(lead => new
+        {
+            lead.FullName, lead.AcademyName, lead.WorkEmail, lead.Phone, lead.CreatedAtUtc,
+            lead.Medium, lead.Status, lead.Stage, lead.AssignedTo, lead.TenantCode,
+        }).ToListAsync(cancellationToken);
+        static string Csv(object? value)
+        {
+            var text = Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture) ?? "";
+            return $"\"{text.Replace("\"", "\"\"")}\"";
+        }
+        var csv = new StringBuilder("Name,Academy,Email,Phone,Registered UTC,Acquisition source,Status,CRM stage,Owner,Tenant code\r\n");
+        foreach (var row in rows)
+            csv.AppendLine(string.Join(',', Csv(row.FullName), Csv(row.AcademyName), Csv(row.WorkEmail), Csv(row.Phone), Csv(row.CreatedAtUtc.ToString("O")), Csv(row.Medium ?? "Direct"), Csv(row.Status), Csv(row.Stage), Csv(row.AssignedTo), Csv(row.TenantCode)));
+        var safeName = new string(webinar.Slug.Where(ch => char.IsLetterOrDigit(ch) || ch == '-').ToArray());
+        return File(new UTF8Encoding(true).GetBytes(csv.ToString()), "text/csv; charset=utf-8", $"{safeName}-registrations.csv");
+    }
+
+    [Authorize(Roles = Marketing)]
     [HttpPost("manage")]
     public async Task<IActionResult> Create(WebinarInput input, CancellationToken cancellationToken)
     {
         if (!ValidSchedule(input)) return BadRequest("Enter a valid webinar start and end time.");
         if (!ValidImage(input.BannerImage, MaxBannerBytes, MaxBannerDataLength)) return BadRequest("Upload a PNG, JPG or WebP banner up to 500 KB.");
         if (!ValidImage(input.HostPhoto, MaxHostPhotoBytes, MaxHostPhotoDataLength)) return BadRequest("Upload a PNG, JPG or WebP host photo up to 200 KB.");
+        if (!ValidReplay(input)) return BadRequest("Enter a valid HTTPS recording URL before publishing the replay.");
         var created = await publishing.CreateAsync(new CreateBlogPostRequest
         {
             Slug = $"{Prefix}{Guid.NewGuid():N}",
@@ -237,6 +286,7 @@ public sealed class WebinarsController(
         if (!ValidSchedule(input)) return BadRequest("Enter a valid webinar start and end time.");
         if (!ValidImage(input.BannerImage, MaxBannerBytes, MaxBannerDataLength)) return BadRequest("Upload a PNG, JPG or WebP banner up to 500 KB.");
         if (!ValidImage(input.HostPhoto, MaxHostPhotoBytes, MaxHostPhotoDataLength)) return BadRequest("Upload a PNG, JPG or WebP host photo up to 200 KB.");
+        if (!ValidReplay(input)) return BadRequest("Enter a valid HTTPS recording URL before publishing the replay.");
         var post = await Events.FirstOrDefaultAsync(row => row.Id == id, cancellationToken);
         if (post is null) return NotFound();
         var previous = Map(post)?.Details;
@@ -252,6 +302,7 @@ public sealed class WebinarsController(
                 HostRole = input.HostRole ?? previous?.HostRole,
                 TeamName = input.TeamName ?? previous?.TeamName,
                 HostPhoto = input.HostPhoto ?? previous?.HostPhoto,
+                RecordingUrl = input.RecordingUrl ?? previous?.RecordingUrl,
             }),
             IsPublished = input.IsPublished
         }, cancellationToken);
@@ -306,7 +357,11 @@ public sealed class WebinarsController(
             input.Description.Trim(), input.Benefits?.Trim() ?? "", input.Offers?.Trim() ?? "", input.Start, input.End,
             string.IsNullOrEmpty(input.BannerImage) ? null : input.BannerImage,
             input.HostName?.Trim(), input.HostRole?.Trim(), input.TeamName?.Trim(),
-            string.IsNullOrEmpty(input.HostPhoto) ? null : input.HostPhoto), Json);
+            string.IsNullOrEmpty(input.HostPhoto) ? null : input.HostPhoto,
+            string.IsNullOrWhiteSpace(input.RecordingUrl) ? null : input.RecordingUrl.Trim(), input.ReplayPublished), Json);
+
+    private static bool ValidReplay(WebinarInput input) =>
+        !input.ReplayPublished || Uri.TryCreate(input.RecordingUrl, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps;
 
     private static bool ValidImage(string? image, int maxBytes, int maxDataLength)
     {

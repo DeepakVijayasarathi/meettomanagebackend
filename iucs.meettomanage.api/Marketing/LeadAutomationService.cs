@@ -1,3 +1,5 @@
+using System.Net;
+using System.Text.Json;
 using iucs.meettomanage.api.Tenancy;
 using iucs.meettomanage.application.Common.Interfaces;
 using iucs.meettomanage.application.Services;
@@ -61,6 +63,7 @@ public sealed class LeadAutomationService(MeetToManageDbContext db, IEmailSender
         if (!await db.PlatformDemoRequests.AnyAsync(ct)) return;
         var settings = await SettingsAsync(ct);
         if (On(settings, LeadLifecycle.DemoReminders)) await Guarded("demo reminders", () => SendDemoRemindersAsync(now, ct));
+        if (On(settings, LeadLifecycle.DemoReminders)) await Guarded("webinar reminders", () => SendWebinarRemindersAsync(now, ct));
         if (On(settings, LeadLifecycle.TrialSync)) await Guarded("trial sync", () => SyncAccountsAsync(now, ct));
         if (On(settings, LeadLifecycle.HighIntentAlerts)) await Guarded("high-intent alerts", () => FlagHighIntentAsync(now, ct));
         await Guarded("follow-up plans", () => StopFinishedPlansAsync(now, ct));
@@ -125,6 +128,61 @@ public sealed class LeadAutomationService(MeetToManageDbContext db, IEmailSender
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 logger.LogWarning(ex, "Demo reminder for lead {Id} failed.", lead.Id);
+            }
+        }
+    }
+
+    private async Task SendWebinarRemindersAsync(DateTime now, CancellationToken ct)
+    {
+        var posts = await db.BlogPosts.AsNoTracking().Where(post => post.IsPublished && post.Slug.StartsWith("m2m-webinar-"))
+            .Select(post => new { post.Slug, post.Title, post.Content }).ToListAsync(ct);
+        foreach (var post in posts)
+        {
+            DateTime start, end;
+            string? replay = null;
+            bool replayPublished = false;
+            try
+            {
+                using var json = JsonDocument.Parse(post.Content);
+                var root = json.RootElement;
+                start = root.GetProperty("start").GetDateTimeOffset().UtcDateTime;
+                end = root.GetProperty("end").GetDateTimeOffset().UtcDateTime;
+                if (root.TryGetProperty("recordingUrl", out var recording)) replay = recording.GetString();
+                if (root.TryGetProperty("replayPublished", out var published)) replayPublished = published.GetBoolean();
+            }
+            catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException) { continue; }
+
+            var leads = await db.PlatformDemoRequests.Where(lead => lead.ArchivedAtUtc == null && lead.Source == "webinar"
+                && lead.Campaign == post.Slug && lead.WorkEmail != "").ToListAsync(ct);
+            var publicSlug = post.Slug == "m2m-webinar-882af77ca6cf4ffcb9bd2dc5aa2f4712" ? "academy-management-webinar-december-2026" : post.Slug;
+            var pageUrl = $"{SiteUrl}/webinars/{publicSlug}";
+            foreach (var lead in leads.Where(lead => PlatformDemoRequestService.LooksLikeEmail(lead.WorkEmail)))
+            {
+                string? subject = null, body = null, activity = null;
+                if (start > now && start <= now.AddMinutes(75) && lead.DemoReminderHourSentAtUtc is null)
+                {
+                    lead.DemoReminderHourSentAtUtc = now;
+                    subject = $"Starting soon: {post.Title}"; activity = "Webinar reminder sent (1 hour before).";
+                    body = $"<p>Hi {WebUtility.HtmlEncode(lead.FullName)},</p><p><strong>{WebUtility.HtmlEncode(post.Title)}</strong> starts in about one hour.</p><p><a href=\"{WebUtility.HtmlEncode(pageUrl)}\">Open the webinar page</a>. Your joining link is also in your registration confirmation email.</p>";
+                }
+                else if (start > now.AddMinutes(75) && start <= now.AddHours(25) && lead.DemoReminderDaySentAtUtc is null)
+                {
+                    lead.DemoReminderDaySentAtUtc = now;
+                    subject = $"Tomorrow: {post.Title}"; activity = "Webinar reminder sent (24 hours before).";
+                    body = $"<p>Hi {WebUtility.HtmlEncode(lead.FullName)},</p><p><strong>{WebUtility.HtmlEncode(post.Title)}</strong> is coming up tomorrow.</p><p><a href=\"{WebUtility.HtmlEncode(pageUrl)}\">Review the webinar details</a> and keep your registration confirmation email for the joining link.</p>";
+                }
+                else if (end <= now && end >= now.AddDays(-2) && lead.DemoRecapSentAtUtc is null)
+                {
+                    lead.DemoRecapSentAtUtc = now;
+                    subject = $"Thanks for registering: {post.Title}"; activity = "Webinar follow-up sent.";
+                    var replayLink = replayPublished && Uri.TryCreate(replay, UriKind.Absolute, out var replayUri) && replayUri.Scheme == Uri.UriSchemeHttps
+                        ? $"<p><a href=\"{WebUtility.HtmlEncode(replay)}\">Watch the webinar replay</a></p>" : "";
+                    body = $"<p>Hi {WebUtility.HtmlEncode(lead.FullName)},</p><p>Thanks for registering for <strong>{WebUtility.HtmlEncode(post.Title)}</strong>.</p>{replayLink}<p><a href=\"{SiteUrl}/get-started?from=webinar-follow-up\">Book a free platform demo</a> if you would like help applying this to your academy.</p>";
+                }
+                if (subject is null) continue;
+                await db.SaveChangesAsync(ct);
+                try { await email.SendAsync(lead.WorkEmail, subject, body!, ct); Log(lead.Id, LeadLifecycle.AutomationActivity, activity!); await db.SaveChangesAsync(ct); }
+                catch (Exception ex) when (ex is not OperationCanceledException) { logger.LogWarning(ex, "Webinar reminder for lead {Id} failed.", lead.Id); }
             }
         }
     }

@@ -48,10 +48,10 @@ namespace iucs.meettomanage.application.Services
             var campaign = NormalizeToken(request.Campaign);
             var webinar = source == "webinar";
             var duplicateSince = DateTime.UtcNow.AddMinutes(-10);
-            var recent = _unitOfWork.Repository<PlatformDemoRequest>().Query().Where(x => x.CreatedAtUtc >= duplicateSince);
+            var recent = _unitOfWork.Repository<PlatformDemoRequest>().Query();
             recent = webinar
                 ? recent.Where(x => x.Source == "webinar" && x.Campaign == campaign)
-                : recent.Where(x => x.Source != "webinar");
+                : recent.Where(x => x.CreatedAtUtc >= duplicateSince && x.Source != "webinar");
             var existing = await recent
                 .Where(x =>
                     (email != "" && x.WorkEmail == email) ||
