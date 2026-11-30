@@ -108,6 +108,14 @@ namespace iucs.meettomanage.application.Services
         }
 
         private string SiteUrl => (_configuration?["Marketing:SiteUrl"] ?? "https://meettomanage.cloud").TrimEnd('/');
+        private async Task<LeadEmails.Email> ConfiguredEmailAsync(string template, PlatformDemoRequest lead, LeadEmails.Email fallback,
+            IReadOnlyDictionary<string, string?>? extra, CancellationToken cancellationToken)
+        {
+            var keys = new[] { LeadLifecycle.EmailSubject(template), LeadLifecycle.EmailBody(template) };
+            var values = await _unitOfWork.Repository<AppSetting>().Query().Where(x => keys.Contains(x.Key))
+                .ToDictionaryAsync(x => x.Key, x => x.Value, cancellationToken);
+            return LeadEmails.ApplyTemplate(fallback, lead, values.GetValueOrDefault(keys[0]), values.GetValueOrDefault(keys[1]), extra);
+        }
 
         /// <summary>
         /// Round-robin by load: a returning person keeps the owner of their open lead; otherwise the active marketing
@@ -147,7 +155,9 @@ namespace iucs.meettomanage.application.Services
             try
             {
                 var bookingUrl = await _unitOfWork.Repository<AppSetting>().Query().Where(x => x.Key == LeadLifecycle.BookingUrl).Select(x => x.Value).FirstOrDefaultAsync(cancellationToken);
-                var mail = LeadEmails.Acknowledgement(lead, SiteUrl, lead.AssignedTo?.Split(' ')[0], Uri.TryCreate(bookingUrl, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps ? bookingUrl : null);
+                var validBookingUrl = Uri.TryCreate(bookingUrl, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps ? bookingUrl : null;
+                var mail = await ConfiguredEmailAsync("acknowledgement", lead, LeadEmails.Acknowledgement(lead, SiteUrl, lead.AssignedTo?.Split(' ')[0], validBookingUrl),
+                    new Dictionary<string, string?> { ["ownerName"] = lead.AssignedTo?.Split(' ')[0], ["bookingUrl"] = validBookingUrl, ["siteUrl"] = SiteUrl }, cancellationToken);
                 await _email.SendAsync(lead.WorkEmail, mail.Subject, mail.Html, cancellationToken);
                 var tracked = await _unitOfWork.Repository<PlatformDemoRequest>().TrackedQuery().FirstAsync(x => x.Id == lead.Id, cancellationToken);
                 tracked.AcknowledgedAtUtc = DateTime.UtcNow;
@@ -181,7 +191,8 @@ namespace iucs.meettomanage.application.Services
                 var when = LeadEmails.FormatDemoTime(lead.DemoAtUtc.Value, TimeZoneId);
                 await AddActivity(id, "Stage", $"{(rescheduled ? "Demo moved to" : "Demo booked for")} {when}.", cancellationToken);
                 if (await IsOnAsync(LeadLifecycle.DemoReminders, cancellationToken))
-                    await SendToLeadAsync(lead, LeadEmails.DemoConfirmation(lead, when), "Demo confirmation e-mail sent.", cancellationToken);
+                    await SendToLeadAsync(lead, await ConfiguredEmailAsync("demoConfirmation", lead, LeadEmails.DemoConfirmation(lead, when),
+                        new Dictionary<string, string?> { ["demoTime"] = when }, cancellationToken), "Demo confirmation e-mail sent.", cancellationToken);
             }
             else if (request.Stage == LeadStage.Lost)
             {
@@ -196,7 +207,8 @@ namespace iucs.meettomanage.application.Services
                 await AddActivity(id, "Stage", $"Moved to {LeadLifecycle.Label(request.Stage)}.", cancellationToken);
                 if (request.Stage == LeadStage.DemoDone && lead.DemoRecapSentAtUtc is null && await IsOnAsync(LeadLifecycle.DemoRecap, cancellationToken))
                 {
-                    if (await SendToLeadAsync(lead, LeadEmails.DemoRecap(lead, SiteUrl, request.RecapNote), "Demo recap e-mail sent with the trial link.", cancellationToken))
+                    if (await SendToLeadAsync(lead, await ConfiguredEmailAsync("demoRecap", lead, LeadEmails.DemoRecap(lead, SiteUrl, request.RecapNote),
+                        new Dictionary<string, string?> { ["recapNote"] = request.RecapNote, ["siteUrl"] = SiteUrl, ["trialUrl"] = $"{SiteUrl}/signup?plan=trial" }, cancellationToken), "Demo recap e-mail sent with the trial link.", cancellationToken))
                         lead.DemoRecapSentAtUtc = now;
                 }
             }
@@ -250,13 +262,14 @@ namespace iucs.meettomanage.application.Services
                 $"<tr><td style=\"padding:4px 12px 4px 0;color:#57534e\">{H(r.Label)}</td><td style=\"padding:4px 0\"><b>{H(r.Value)}</b></td></tr>"));
             var body = $"<p>A new platform demo request just came in.</p><table>{table}</table>" +
                 $"<p><a href=\"{H(consoleUrl)}\">Open it in the Marketing console</a></p>";
-            var subject = $"New demo request: {lead.FullName} ({lead.AcademyName})";
+            var configured = await ConfiguredEmailAsync("newLeadAlert", lead, new LeadEmails.Email($"New demo request: {lead.FullName} ({lead.AcademyName})", body),
+                new Dictionary<string, string?> { ["consoleUrl"] = consoleUrl, ["campaign"] = lead.Campaign, ["landingPath"] = lead.LandingPath }, cancellationToken);
             // One send per address: a bad address doesn't stop the others getting the alert.
             foreach (var to in recipients)
             {
                 try
                 {
-                    await _email.SendAsync(to, subject, body, cancellationToken);
+                    await _email.SendAsync(to, configured.Subject, configured.Html, cancellationToken);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {

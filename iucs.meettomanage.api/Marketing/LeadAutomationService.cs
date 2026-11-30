@@ -32,10 +32,14 @@ public sealed class LeadAutomationService(MeetToManageDbContext db, IEmailSender
         var rows = await db.AppSettings.AsNoTracking().Where(x => x.Key.StartsWith(LeadLifecycle.SettingPrefix)).ToDictionaryAsync(x => x.Key, x => x.Value ?? "", ct);
         var result = LeadLifecycle.Toggles.ToDictionary(k => k, k => rows.TryGetValue(k, out var v) && v.Trim().Equals("false", StringComparison.OrdinalIgnoreCase) ? "false" : "true");
         result[LeadLifecycle.BookingUrl] = rows.GetValueOrDefault(LeadLifecycle.BookingUrl) ?? "";
+        foreach (var key in LeadLifecycle.EmailTemplateKeys) result[key] = rows.GetValueOrDefault(key) ?? "";
         return result;
     }
 
     private static bool On(Dictionary<string, string> settings, string key) => settings.GetValueOrDefault(key) != "false";
+    private async Task<Dictionary<string, string>> EmailTemplatesAsync(CancellationToken ct) =>
+        await db.AppSettings.AsNoTracking().Where(x => LeadLifecycle.EmailTemplateKeys.Contains(x.Key))
+            .ToDictionaryAsync(x => x.Key, x => x.Value ?? "", ct);
 
     public async Task SaveSettingsAsync(IReadOnlyDictionary<string, string> values, CancellationToken ct)
     {
@@ -48,6 +52,12 @@ public sealed class LeadAutomationService(MeetToManageDbContext db, IEmailSender
                 value = raw.Trim();
                 if (value.Length > 0 && (!Uri.TryCreate(value, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps || value.Length > 500))
                     throw new application.Common.Exceptions.DomainValidationException("The booking link must be a full https:// address.");
+            }
+            else if (LeadLifecycle.EmailTemplateKeys.Contains(key))
+            {
+                value = raw.Trim();
+                var maximum = key.EndsWith(".subject", StringComparison.Ordinal) ? 180 : 12000;
+                if (value.Length > maximum) throw new application.Common.Exceptions.DomainValidationException($"Email template is too long (maximum {maximum} characters).");
             }
             else continue;
             var row = await db.AppSettings.FirstOrDefaultAsync(x => x.Key == key, ct);
@@ -107,6 +117,7 @@ public sealed class LeadAutomationService(MeetToManageDbContext db, IEmailSender
 
     private async Task SendDemoRemindersAsync(DateTime now, CancellationToken ct)
     {
+        var templates = await EmailTemplatesAsync(ct);
         var soon = now.AddHours(25);
         var leads = await db.PlatformDemoRequests.Where(x => x.ArchivedAtUtc == null && x.Stage == LeadStage.DemoBooked
             && x.DemoAtUtc > now && x.DemoAtUtc < soon && x.WorkEmail != "").ToListAsync(ct);
@@ -115,7 +126,9 @@ public sealed class LeadAutomationService(MeetToManageDbContext db, IEmailSender
             var due = LeadLifecycle.ReminderDue(lead, now);
             if (due == LeadLifecycle.DemoReminder.None || !PlatformDemoRequestService.LooksLikeEmail(lead.WorkEmail)) continue;
             var when = LeadEmails.FormatDemoTime(lead.DemoAtUtc!.Value, TimeZoneId);
-            var mail = due == LeadLifecycle.DemoReminder.HourBefore ? LeadEmails.DemoReminderHour(lead, when) : LeadEmails.DemoReminderDay(lead, when);
+            var templateName = due == LeadLifecycle.DemoReminder.HourBefore ? "demoReminderHour" : "demoReminderDay";
+            var fallback = due == LeadLifecycle.DemoReminder.HourBefore ? LeadEmails.DemoReminderHour(lead, when) : LeadEmails.DemoReminderDay(lead, when);
+            var mail = LeadEmails.ApplyTemplate(fallback, lead, templates.GetValueOrDefault(LeadLifecycle.EmailSubject(templateName)), templates.GetValueOrDefault(LeadLifecycle.EmailBody(templateName)), new Dictionary<string, string?> { ["demoTime"] = when });
             // Mark first, then send: a crash between the two skips one reminder rather than sending it twice.
             if (due == LeadLifecycle.DemoReminder.HourBefore) lead.DemoReminderHourSentAtUtc = now; else lead.DemoReminderDaySentAtUtc = now;
             await db.SaveChangesAsync(ct);
@@ -141,6 +154,9 @@ public sealed class LeadAutomationService(MeetToManageDbContext db, IEmailSender
             DateTime start, end;
             string? replay = null;
             bool replayPublished = false;
+            bool dayReminderEnabled = true, hourReminderEnabled = true, followUpEmailEnabled = true;
+            int dayReminderHours = 24, finalReminderMinutes = 60, followUpDelayHours = 2;
+            string? advanceSubject = null, advanceBody = null, finalSubject = null, finalBody = null, followUpSubject = null, followUpBody = null;
             try
             {
                 using var json = JsonDocument.Parse(post.Content);
@@ -149,6 +165,15 @@ public sealed class LeadAutomationService(MeetToManageDbContext db, IEmailSender
                 end = root.GetProperty("end").GetDateTimeOffset().UtcDateTime;
                 if (root.TryGetProperty("recordingUrl", out var recording)) replay = recording.GetString();
                 if (root.TryGetProperty("replayPublished", out var published)) replayPublished = published.GetBoolean();
+                if (root.TryGetProperty("dayReminderEnabled", out var dayEnabled)) dayReminderEnabled = dayEnabled.GetBoolean();
+                if (root.TryGetProperty("hourReminderEnabled", out var hourEnabled)) hourReminderEnabled = hourEnabled.GetBoolean();
+                if (root.TryGetProperty("followUpEmailEnabled", out var followUpEnabled)) followUpEmailEnabled = followUpEnabled.GetBoolean();
+                if (root.TryGetProperty("dayReminderHours", out var dayHours)) dayReminderHours = Math.Clamp(dayHours.GetInt32(), 2, 168);
+                if (root.TryGetProperty("finalReminderMinutes", out var finalMinutes)) finalReminderMinutes = Math.Clamp(finalMinutes.GetInt32(), 10, 180);
+                if (root.TryGetProperty("followUpDelayHours", out var followUpHours)) followUpDelayHours = Math.Clamp(followUpHours.GetInt32(), 0, 168);
+                advanceSubject = Text(root, "advanceReminderSubject"); advanceBody = Text(root, "advanceReminderBody");
+                finalSubject = Text(root, "finalReminderSubject"); finalBody = Text(root, "finalReminderBody");
+                followUpSubject = Text(root, "followUpSubject"); followUpBody = Text(root, "followUpBody");
             }
             catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException) { continue; }
 
@@ -159,25 +184,34 @@ public sealed class LeadAutomationService(MeetToManageDbContext db, IEmailSender
             foreach (var lead in leads.Where(lead => PlatformDemoRequestService.LooksLikeEmail(lead.WorkEmail)))
             {
                 string? subject = null, body = null, activity = null;
-                if (start > now && start <= now.AddMinutes(75) && lead.DemoReminderHourSentAtUtc is null)
+                var tokenValues = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["name"] = WebUtility.HtmlEncode(lead.FullName), ["title"] = WebUtility.HtmlEncode(post.Title),
+                    ["start"] = WebUtility.HtmlEncode(start.ToString("f")), ["webinarUrl"] = WebUtility.HtmlEncode(pageUrl),
+                    ["joinUrl"] = WebUtility.HtmlEncode(pageUrl), ["replayUrl"] = WebUtility.HtmlEncode(replay ?? "")
+                };
+                if (hourReminderEnabled && start > now && start <= now.AddMinutes(finalReminderMinutes) && lead.DemoReminderHourSentAtUtc is null)
                 {
                     lead.DemoReminderHourSentAtUtc = now;
-                    subject = $"Starting soon: {post.Title}"; activity = "Webinar reminder sent (1 hour before).";
-                    body = $"<p>Hi {WebUtility.HtmlEncode(lead.FullName)},</p><p><strong>{WebUtility.HtmlEncode(post.Title)}</strong> starts in about one hour.</p><p><a href=\"{WebUtility.HtmlEncode(pageUrl)}\">Open the webinar page</a>. Your joining link is also in your registration confirmation email.</p>";
+                    subject = $"Starting soon: {post.Title}"; activity = $"Webinar reminder sent ({finalReminderMinutes} minutes before).";
+                    body = $"<p>Hi {WebUtility.HtmlEncode(lead.FullName)},</p><p><strong>{WebUtility.HtmlEncode(post.Title)}</strong> starts soon.</p><p><a href=\"{WebUtility.HtmlEncode(pageUrl)}\">Open the webinar page</a>. Your joining link is also in your registration confirmation email.</p>";
+                    subject = Render(finalSubject, tokenValues, subject); body = Render(finalBody, tokenValues, body);
                 }
-                else if (start > now.AddMinutes(75) && start <= now.AddHours(25) && lead.DemoReminderDaySentAtUtc is null)
+                else if (dayReminderEnabled && start > now.AddMinutes(finalReminderMinutes) && start <= now.AddHours(dayReminderHours) && lead.DemoReminderDaySentAtUtc is null)
                 {
                     lead.DemoReminderDaySentAtUtc = now;
-                    subject = $"Tomorrow: {post.Title}"; activity = "Webinar reminder sent (24 hours before).";
-                    body = $"<p>Hi {WebUtility.HtmlEncode(lead.FullName)},</p><p><strong>{WebUtility.HtmlEncode(post.Title)}</strong> is coming up tomorrow.</p><p><a href=\"{WebUtility.HtmlEncode(pageUrl)}\">Review the webinar details</a> and keep your registration confirmation email for the joining link.</p>";
+                    subject = $"Upcoming: {post.Title}"; activity = $"Webinar reminder sent ({dayReminderHours} hours before).";
+                    body = $"<p>Hi {WebUtility.HtmlEncode(lead.FullName)},</p><p><strong>{WebUtility.HtmlEncode(post.Title)}</strong> is coming up soon.</p><p><a href=\"{WebUtility.HtmlEncode(pageUrl)}\">Review the webinar details</a> and keep your registration confirmation email for the joining link.</p>";
+                    subject = Render(advanceSubject, tokenValues, subject); body = Render(advanceBody, tokenValues, body);
                 }
-                else if (end <= now && end >= now.AddDays(-2) && lead.DemoRecapSentAtUtc is null)
+                else if (followUpEmailEnabled && end.AddHours(followUpDelayHours) <= now && end >= now.AddDays(-8) && lead.DemoRecapSentAtUtc is null)
                 {
                     lead.DemoRecapSentAtUtc = now;
                     subject = $"Thanks for registering: {post.Title}"; activity = "Webinar follow-up sent.";
                     var replayLink = replayPublished && Uri.TryCreate(replay, UriKind.Absolute, out var replayUri) && replayUri.Scheme == Uri.UriSchemeHttps
                         ? $"<p><a href=\"{WebUtility.HtmlEncode(replay)}\">Watch the webinar replay</a></p>" : "";
                     body = $"<p>Hi {WebUtility.HtmlEncode(lead.FullName)},</p><p>Thanks for registering for <strong>{WebUtility.HtmlEncode(post.Title)}</strong>.</p>{replayLink}<p><a href=\"{SiteUrl}/get-started?from=webinar-follow-up\">Book a free platform demo</a> if you would like help applying this to your academy.</p>";
+                    subject = Render(followUpSubject, tokenValues, subject); body = Render(followUpBody, tokenValues, body);
                 }
                 if (subject is null) continue;
                 await db.SaveChangesAsync(ct);
@@ -185,6 +219,16 @@ public sealed class LeadAutomationService(MeetToManageDbContext db, IEmailSender
                 catch (Exception ex) when (ex is not OperationCanceledException) { logger.LogWarning(ex, "Webinar reminder for lead {Id} failed.", lead.Id); }
             }
         }
+    }
+
+    private static string? Text(JsonElement root, string property) =>
+        root.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(value.GetString()) ? value.GetString() : null;
+
+    private static string Render(string? template, IReadOnlyDictionary<string, string> tokens, string fallback)
+    {
+        var rendered = string.IsNullOrWhiteSpace(template) ? fallback : template;
+        foreach (var token in tokens) rendered = rendered.Replace("{{" + token.Key + "}}", token.Value, StringComparison.OrdinalIgnoreCase);
+        return rendered;
     }
 
     // ------------------------------------------------------------------ leads -> academy accounts
@@ -257,6 +301,7 @@ public sealed class LeadAutomationService(MeetToManageDbContext db, IEmailSender
 
     private async Task FlagHighIntentAsync(DateTime now, CancellationToken ct)
     {
+        var templates = await EmailTemplatesAsync(ct);
         var watch = (await db.PlatformDemoRequests.Where(x => x.ArchivedAtUtc == null && x.HighIntentAtUtc == null && x.VisitorId != null
                 && (x.Stage == LeadStage.DemoDone || x.Stage == LeadStage.Trial || x.Stage == LeadStage.ActiveTrial)).ToListAsync(ct))
             .Where(LeadLifecycle.WatchForIntent).ToList();
@@ -275,7 +320,10 @@ public sealed class LeadAutomationService(MeetToManageDbContext db, IEmailSender
             Log(lead.Id, LeadLifecycle.AutomationActivity, $"High intent: viewed pricing {count} times in {LeadLifecycle.HighIntentWindowDays} days. Team alerted.");
             await db.SaveChangesAsync(ct);
             var owner = lead.AssignedToUserId is { } ownerId ? await db.Users.AsNoTracking().Where(x => x.Id == ownerId).Select(x => x.Email).FirstOrDefaultAsync(ct) : null;
-            var mail = LeadEmails.HighIntentAlert(lead, $"{SiteUrl}/marketing/demo-requests", count);
+            var consoleUrl = $"{SiteUrl}/marketing/demo-requests";
+            var mail = LeadEmails.ApplyTemplate(LeadEmails.HighIntentAlert(lead, consoleUrl, count), lead,
+                templates.GetValueOrDefault(LeadLifecycle.EmailSubject("highIntentAlert")), templates.GetValueOrDefault(LeadLifecycle.EmailBody("highIntentAlert")),
+                new Dictionary<string, string?> { ["pricingViews"] = count.ToString(), ["consoleUrl"] = consoleUrl, ["stage"] = LeadLifecycle.Label(lead.Stage) });
             foreach (var to in alertTo.Append(owner ?? "").Where(PlatformDemoRequestService.LooksLikeEmail).Distinct(StringComparer.OrdinalIgnoreCase))
             {
                 try { await email.SendAsync(to, mail.Subject, mail.Html, ct); }

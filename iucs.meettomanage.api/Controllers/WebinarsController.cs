@@ -12,6 +12,7 @@ using iucs.meettomanage.application.Helper;
 using iucs.meettomanage.application.Services;
 using iucs.meettomanage.domain.Data;
 using iucs.meettomanage.domain.Entities.Marketing;
+using iucs.meettomanage.domain.Entities.Integrations;
 using iucs.meettomanage.domain.Enums;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -48,19 +49,80 @@ public sealed class WebinarsController(
         [MaxLength(120)] string? TeamName = null,
         [MaxLength(MaxHostPhotoDataLength)] string? HostPhoto = null,
         [MaxLength(500)] string? RecordingUrl = null,
-        bool ReplayPublished = false);
+        bool ReplayPublished = false,
+        bool ConfirmationEmailEnabled = true,
+        bool DayReminderEnabled = true,
+        bool HourReminderEnabled = true,
+        bool FollowUpEmailEnabled = true,
+        [Range(2, 168)] int DayReminderHours = 24,
+        [Range(10, 180)] int FinalReminderMinutes = 60,
+        [Range(0, 168)] int FollowUpDelayHours = 2,
+        [MaxLength(180)] string? ConfirmationSubject = null, [MaxLength(8000)] string? ConfirmationBody = null,
+        [MaxLength(180)] string? AdvanceReminderSubject = null, [MaxLength(8000)] string? AdvanceReminderBody = null,
+        [MaxLength(180)] string? FinalReminderSubject = null, [MaxLength(8000)] string? FinalReminderBody = null,
+        [MaxLength(180)] string? FollowUpSubject = null, [MaxLength(8000)] string? FollowUpBody = null);
 
     public sealed record WebinarDetails(string Description, string Benefits, string Offers, DateTimeOffset Start,
         DateTimeOffset End, string? BannerImage = null, string? HostName = null, string? HostRole = null,
-        string? TeamName = null, string? HostPhoto = null, string? RecordingUrl = null, bool ReplayPublished = false);
+        string? TeamName = null, string? HostPhoto = null, string? RecordingUrl = null, bool ReplayPublished = false,
+        bool ConfirmationEmailEnabled = true, bool DayReminderEnabled = true, bool HourReminderEnabled = true,
+        bool FollowUpEmailEnabled = true, int DayReminderHours = 24, int FinalReminderMinutes = 60,
+        int FollowUpDelayHours = 2, string? ConfirmationSubject = null, string? ConfirmationBody = null,
+        string? AdvanceReminderSubject = null, string? AdvanceReminderBody = null,
+        string? FinalReminderSubject = null, string? FinalReminderBody = null,
+        string? FollowUpSubject = null, string? FollowUpBody = null);
     public sealed record Webinar(
         Guid Id, string Slug, string Title, string Excerpt, bool IsPublished, WebinarDetails Details);
 
     public sealed record WebinarQuestion([Required, MaxLength(600)] string Question);
+    public sealed record WebinarSmtpInput(bool IsEnabled, [MaxLength(255)] string? Host, [Range(1, 65535)] int Port,
+        [MaxLength(255)] string? Username, [MaxLength(255)] string? Password, [EmailAddress, MaxLength(255)] string? FromAddress, bool UseTls = true);
+    public sealed record WebinarSmtpSettings(bool IsEnabled, string Host, int Port, string Username, string FromAddress, bool UseTls, bool PasswordConfigured);
 
     private IQueryable<BlogPost> Events => db.BlogPosts.AsNoTracking().Where(post => post.Slug.StartsWith(Prefix));
     private IQueryable<BlogPost> Published(DateTime now) =>
         Events.Where(post => post.IsPublished && post.PublishedAtUtc <= now);
+
+    [Authorize(Roles = Marketing)]
+    [HttpGet("manage/smtp")]
+    public async Task<ActionResult<WebinarSmtpSettings>> GetSmtp(CancellationToken cancellationToken)
+    {
+        var row = await db.Integrations.AsNoTracking().SingleOrDefaultAsync(x => x.Key == "email", cancellationToken);
+        var config = DecodeConfig(row?.ConfigJson);
+        return Ok(new WebinarSmtpSettings(row?.IsEnabled == true, Config(config, "smtpHost") ?? "", int.TryParse(Config(config, "smtpPort"), out var port) ? port : 587,
+            Config(config, "username") ?? "", Config(config, "fromAddress") ?? "", !string.Equals(Config(config, "use_tls"), "false", StringComparison.OrdinalIgnoreCase),
+            !string.IsNullOrWhiteSpace(Config(config, "password"))));
+    }
+
+    [Authorize(Roles = Marketing)]
+    [HttpPut("manage/smtp")]
+    public async Task<IActionResult> SaveSmtp(WebinarSmtpInput input, CancellationToken cancellationToken)
+    {
+        if (input.IsEnabled && (string.IsNullOrWhiteSpace(input.Host) || string.IsNullOrWhiteSpace(input.FromAddress)))
+            return ValidationProblem("SMTP host and From address are required when webinar email is enabled.");
+        var row = await db.Integrations.SingleOrDefaultAsync(x => x.Key == "email", cancellationToken);
+        if (row is null)
+        {
+            row = new Integration { Key = "email", Name = "Email", Category = IntegrationCategory.Email, IsSystem = true };
+            db.Integrations.Add(row);
+        }
+        var existing = DecodeConfig(row.ConfigJson);
+        var password = string.IsNullOrEmpty(input.Password) ? Config(existing, "password") : input.Password;
+        row.IsEnabled = input.IsEnabled;
+        row.ConfigJson = JsonSerializer.Serialize(new Dictionary<string, string?> { ["smtpHost"] = Clean(input.Host), ["smtpPort"] = input.Port.ToString(),
+            ["username"] = Clean(input.Username), ["password"] = password, ["fromAddress"] = Clean(input.FromAddress), ["use_tls"] = input.UseTls ? "true" : "false" });
+        await db.SaveChangesAsync(cancellationToken);
+        return NoContent();
+    }
+
+    [Authorize(Roles = Marketing)]
+    [HttpPost("manage/smtp/test")]
+    public async Task<ActionResult<object>> TestSmtp([FromBody] IntegrationsController.TestEmailRequest input, CancellationToken cancellationToken)
+    {
+        if (email is not SmtpEmailSender smtp) return StatusCode(503, new { ok = false, message = "SMTP sender is unavailable." });
+        var problem = await smtp.SendTestAsync(input.To.Trim(), cancellationToken);
+        return Ok(new { ok = problem is null, message = problem ?? $"Test email sent to {input.To.Trim()}." });
+    }
 
     [AllowAnonymous]
     [HttpGet]
@@ -133,7 +195,7 @@ public sealed class WebinarsController(
         Response.Headers.CacheControl = "no-store";
         var joinUrl = await JoinUrl(webinar.Id, moderator: false, expiresAtUtc: webinar.Details.End.UtcDateTime,
             cancellationToken: cancellationToken, requireSigned: true);
-        if (email is not null && PlatformDemoRequestService.LooksLikeEmail(input.WorkEmail))
+        if (webinar.Details.ConfirmationEmailEnabled && email is not null && PlatformDemoRequestService.LooksLikeEmail(input.WorkEmail))
         {
             try
             {
@@ -141,7 +203,15 @@ public sealed class WebinarsController(
                 var safeName = WebUtility.HtmlEncode(input.FullName.Trim());
                 var safeWhen = WebUtility.HtmlEncode(webinar.Details.Start.ToOffset(TimeSpan.FromMinutes(330)).ToString("dddd, d MMMM yyyy 'at' h:mm tt 'IST'"));
                 var join = joinUrl is null ? "<p>The webinar team will share joining instructions before the session.</p>" : $"<p><a href=\"{WebUtility.HtmlEncode(joinUrl)}\" style=\"display:inline-block;padding:12px 18px;background:#b53b0c;color:#fff;text-decoration:none;border-radius:8px;font-weight:700\">Join the webinar</a></p>";
-                await email.SendAsync(input.WorkEmail!, $"You're registered: {webinar.Title}", $"<p>Hi {safeName},</p><p>Your place is confirmed for <strong>{safeTitle}</strong>.</p><p>{safeWhen}</p>{join}<p>Keep this email for the session.</p>", cancellationToken);
+                var tokens = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["name"] = safeName, ["title"] = safeTitle, ["start"] = safeWhen,
+                    ["joinUrl"] = WebUtility.HtmlEncode(joinUrl ?? ""), ["webinarUrl"] = WebUtility.HtmlEncode($"https://meettomanage.cloud/webinars/{webinar.Slug}"),
+                    ["replayUrl"] = ""
+                };
+                var subject = RenderTemplate(webinar.Details.ConfirmationSubject, tokens, $"You're registered: {webinar.Title}");
+                var defaultBody = $"<p>Hi {safeName},</p><p>Your place is confirmed for <strong>{safeTitle}</strong>.</p><p>{safeWhen}</p>{join}<p>Keep this email for the session.</p>";
+                await email.SendAsync(input.WorkEmail!, subject, RenderTemplate(webinar.Details.ConfirmationBody, tokens, defaultBody), cancellationToken);
             }
             catch (Exception) when (!cancellationToken.IsCancellationRequested)
             {
@@ -358,7 +428,24 @@ public sealed class WebinarsController(
             string.IsNullOrEmpty(input.BannerImage) ? null : input.BannerImage,
             input.HostName?.Trim(), input.HostRole?.Trim(), input.TeamName?.Trim(),
             string.IsNullOrEmpty(input.HostPhoto) ? null : input.HostPhoto,
-            string.IsNullOrWhiteSpace(input.RecordingUrl) ? null : input.RecordingUrl.Trim(), input.ReplayPublished), Json);
+            string.IsNullOrWhiteSpace(input.RecordingUrl) ? null : input.RecordingUrl.Trim(), input.ReplayPublished,
+            input.ConfirmationEmailEnabled, input.DayReminderEnabled, input.HourReminderEnabled,
+            input.FollowUpEmailEnabled, input.DayReminderHours, input.FinalReminderMinutes, input.FollowUpDelayHours,
+            Clean(input.ConfirmationSubject), Clean(input.ConfirmationBody), Clean(input.AdvanceReminderSubject), Clean(input.AdvanceReminderBody),
+            Clean(input.FinalReminderSubject), Clean(input.FinalReminderBody), Clean(input.FollowUpSubject), Clean(input.FollowUpBody)), Json);
+
+    private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+    private static Dictionary<string, string?> DecodeConfig(string? json) => string.IsNullOrWhiteSpace(json)
+        ? [] : JsonSerializer.Deserialize<Dictionary<string, string?>>(json) ?? [];
+    private static string? Config(Dictionary<string, string?> config, string key) =>
+        config.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value) ? value : null;
+
+    private static string RenderTemplate(string? template, IReadOnlyDictionary<string, string> tokens, string fallback)
+    {
+        var rendered = string.IsNullOrWhiteSpace(template) ? fallback : template;
+        foreach (var token in tokens) rendered = rendered.Replace("{{" + token.Key + "}}", token.Value, StringComparison.OrdinalIgnoreCase);
+        return rendered;
+    }
 
     private static bool ValidReplay(WebinarInput input) =>
         !input.ReplayPublished || Uri.TryCreate(input.RecordingUrl, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps;
@@ -394,7 +481,22 @@ public sealed class WebinarsController(
         if (post is null) return null;
         try
         {
-            var details = JsonSerializer.Deserialize<WebinarDetails>(post.Content, Json);
+            using var document = JsonDocument.Parse(post.Content);
+            var root = document.RootElement;
+            var details = root.Deserialize<WebinarDetails>(Json);
+            if (details is not null)
+            {
+                details = details with
+                {
+                    ConfirmationEmailEnabled = !root.TryGetProperty("confirmationEmailEnabled", out _) || details.ConfirmationEmailEnabled,
+                    DayReminderEnabled = !root.TryGetProperty("dayReminderEnabled", out _) || details.DayReminderEnabled,
+                    HourReminderEnabled = !root.TryGetProperty("hourReminderEnabled", out _) || details.HourReminderEnabled,
+                    FollowUpEmailEnabled = !root.TryGetProperty("followUpEmailEnabled", out _) || details.FollowUpEmailEnabled,
+                    DayReminderHours = root.TryGetProperty("dayReminderHours", out _) ? details.DayReminderHours : 24,
+                    FinalReminderMinutes = root.TryGetProperty("finalReminderMinutes", out _) ? details.FinalReminderMinutes : 60,
+                    FollowUpDelayHours = root.TryGetProperty("followUpDelayHours", out _) ? details.FollowUpDelayHours : 2
+                };
+            }
             return details is null ? null : new Webinar(post.Id, post.Slug, post.Title, post.Excerpt, post.IsPublished, details);
         }
         catch (JsonException)

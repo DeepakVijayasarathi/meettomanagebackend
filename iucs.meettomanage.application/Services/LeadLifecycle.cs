@@ -20,6 +20,11 @@ namespace iucs.meettomanage.application.Services
         public const string HighIntentAlerts = SettingPrefix + "highIntentAlerts";
         /// <summary>Optional calendar link (Calendly, Google booking page) offered in the acknowledgement e-mail.</summary>
         public const string BookingUrl = SettingPrefix + "bookingUrl";
+        public const string EmailPrefix = SettingPrefix + "email.";
+        public static string EmailSubject(string template) => EmailPrefix + template + ".subject";
+        public static string EmailBody(string template) => EmailPrefix + template + ".body";
+        public static readonly string[] EmailTemplates = ["acknowledgement", "newLeadAlert", "demoConfirmation", "demoReminderDay", "demoReminderHour", "demoRecap", "highIntentAlert"];
+        public static readonly string[] EmailTemplateKeys = EmailTemplates.SelectMany(x => new[] { EmailSubject(x), EmailBody(x) }).ToArray();
 
         public static readonly string[] Toggles = [AutoAcknowledge, AutoAssign, DemoReminders, DemoRecap, TrialSync, HighIntentAlerts];
 

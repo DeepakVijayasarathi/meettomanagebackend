@@ -18,6 +18,25 @@ namespace iucs.meettomanage.application.Services
 
         private static string H(string? value) => WebUtility.HtmlEncode(value ?? "");
 
+        public static Email ApplyTemplate(Email fallback, PlatformDemoRequest lead, string? subject, string? body,
+            IReadOnlyDictionary<string, string?>? extra = null)
+        {
+            var values = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["name"] = FirstName(lead), ["fullName"] = lead.FullName, ["academyName"] = lead.AcademyName,
+                ["email"] = lead.WorkEmail, ["phone"] = lead.Phone, ["message"] = lead.Message,
+                ["source"] = lead.Source ?? "Direct"
+            };
+            if (extra is not null) foreach (var item in extra) values[item.Key] = item.Value;
+            string Render(string? template, string defaultValue)
+            {
+                var result = string.IsNullOrWhiteSpace(template) ? defaultValue : template;
+                foreach (var item in values) result = result.Replace("{{" + item.Key + "}}", H(item.Value), StringComparison.OrdinalIgnoreCase);
+                return result;
+            }
+            return new Email(Render(subject, fallback.Subject), Render(body, fallback.Html));
+        }
+
         private static string FirstName(PlatformDemoRequest lead)
         {
             var first = lead.FullName.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
