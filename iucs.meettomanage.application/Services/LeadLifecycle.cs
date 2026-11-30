@@ -20,6 +20,9 @@ namespace iucs.meettomanage.application.Services
         public const string HighIntentAlerts = SettingPrefix + "highIntentAlerts";
         /// <summary>Optional calendar link (Calendly, Google booking page) offered in the acknowledgement e-mail.</summary>
         public const string BookingUrl = SettingPrefix + "bookingUrl";
+        public const string LeadAlertRecipients = SettingPrefix + "leadAlertRecipients";
+        public const string DemoReminderDayHours = SettingPrefix + "demoReminderDayHours";
+        public const string DemoReminderFinalMinutes = SettingPrefix + "demoReminderFinalMinutes";
         public const string EmailPrefix = SettingPrefix + "email.";
         public static string EmailSubject(string template) => EmailPrefix + template + ".subject";
         public static string EmailBody(string template) => EmailPrefix + template + ".body";
@@ -74,12 +77,13 @@ namespace iucs.meettomanage.application.Services
         /// The day-before reminder goes only when the demo was booked more than a day ahead, since the booking
         /// confirmation already covers shorter notice. Nothing is sent once the demo time has passed.
         /// </summary>
-        public static DemoReminder ReminderDue(PlatformDemoRequest lead, DateTime now)
+        public static DemoReminder ReminderDue(PlatformDemoRequest lead, DateTime now, int dayHours = 24, int finalMinutes = 60)
         {
             if (lead.Stage != LeadStage.DemoBooked || lead.DemoAtUtc is not { } at || now >= at) return DemoReminder.None;
-            if (now >= at.AddHours(-1)) return lead.DemoReminderHourSentAtUtc is null ? DemoReminder.HourBefore : DemoReminder.None;
+            dayHours = Math.Clamp(dayHours, 2, 168); finalMinutes = Math.Clamp(finalMinutes, 10, 180);
+            if (now >= at.AddMinutes(-finalMinutes)) return lead.DemoReminderHourSentAtUtc is null ? DemoReminder.HourBefore : DemoReminder.None;
             var bookedAt = lead.StageChangedAtUtc ?? lead.CreatedAtUtc;
-            if (now >= at.AddHours(-24) && lead.DemoReminderDaySentAtUtc is null && bookedAt <= at.AddHours(-24))
+            if (now >= at.AddHours(-dayHours) && lead.DemoReminderDaySentAtUtc is null && bookedAt <= at.AddHours(-dayHours))
                 return DemoReminder.DayBefore;
             return DemoReminder.None;
         }

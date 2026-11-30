@@ -245,7 +245,8 @@ namespace iucs.meettomanage.application.Services
         private async Task SendLeadAlertAsync(PlatformDemoRequest lead, string? ownerEmail, CancellationToken cancellationToken)
         {
             // The assigned owner hears about their new lead too, alongside the configured team inbox.
-            var recipients = (_configuration?["Marketing:LeadAlertEmail"] ?? "")
+            var configuredRecipients = await _unitOfWork.Repository<AppSetting>().Query().Where(x => x.Key == LeadLifecycle.LeadAlertRecipients).Select(x => x.Value).FirstOrDefaultAsync(cancellationToken);
+            var recipients = (configuredRecipients ?? _configuration?["Marketing:LeadAlertEmail"] ?? "")
                 .Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                 .Append(ownerEmail ?? "").Where(LooksLikeEmail)
                 .Distinct(StringComparer.OrdinalIgnoreCase)

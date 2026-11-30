@@ -32,6 +32,9 @@ public sealed class LeadAutomationService(MeetToManageDbContext db, IEmailSender
         var rows = await db.AppSettings.AsNoTracking().Where(x => x.Key.StartsWith(LeadLifecycle.SettingPrefix)).ToDictionaryAsync(x => x.Key, x => x.Value ?? "", ct);
         var result = LeadLifecycle.Toggles.ToDictionary(k => k, k => rows.TryGetValue(k, out var v) && v.Trim().Equals("false", StringComparison.OrdinalIgnoreCase) ? "false" : "true");
         result[LeadLifecycle.BookingUrl] = rows.GetValueOrDefault(LeadLifecycle.BookingUrl) ?? "";
+        result[LeadLifecycle.LeadAlertRecipients] = rows.GetValueOrDefault(LeadLifecycle.LeadAlertRecipients) ?? configuration["Marketing:LeadAlertEmail"] ?? "";
+        result[LeadLifecycle.DemoReminderDayHours] = rows.GetValueOrDefault(LeadLifecycle.DemoReminderDayHours) ?? "24";
+        result[LeadLifecycle.DemoReminderFinalMinutes] = rows.GetValueOrDefault(LeadLifecycle.DemoReminderFinalMinutes) ?? "60";
         foreach (var key in LeadLifecycle.EmailTemplateKeys) result[key] = rows.GetValueOrDefault(key) ?? "";
         return result;
     }
@@ -58,6 +61,19 @@ public sealed class LeadAutomationService(MeetToManageDbContext db, IEmailSender
                 value = raw.Trim();
                 var maximum = key.EndsWith(".subject", StringComparison.Ordinal) ? 180 : 12000;
                 if (value.Length > maximum) throw new application.Common.Exceptions.DomainValidationException($"Email template is too long (maximum {maximum} characters).");
+            }
+            else if (key == LeadLifecycle.LeadAlertRecipients)
+            {
+                value = string.Join(", ", raw.Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .Where(PlatformDemoRequestService.LooksLikeEmail).Distinct(StringComparer.OrdinalIgnoreCase));
+                if (value.Length > 1000) throw new application.Common.Exceptions.DomainValidationException("Lead alert recipients are too long.");
+            }
+            else if (key is LeadLifecycle.DemoReminderDayHours or LeadLifecycle.DemoReminderFinalMinutes)
+            {
+                if (!int.TryParse(raw, out var number)) throw new application.Common.Exceptions.DomainValidationException("Reminder timing must be a whole number.");
+                var (minimum, maximum) = key == LeadLifecycle.DemoReminderDayHours ? (2, 168) : (10, 180);
+                if (number < minimum || number > maximum) throw new application.Common.Exceptions.DomainValidationException($"Reminder timing must be between {minimum} and {maximum}.");
+                value = number.ToString();
             }
             else continue;
             var row = await db.AppSettings.FirstOrDefaultAsync(x => x.Key == key, ct);
@@ -118,12 +134,15 @@ public sealed class LeadAutomationService(MeetToManageDbContext db, IEmailSender
     private async Task SendDemoRemindersAsync(DateTime now, CancellationToken ct)
     {
         var templates = await EmailTemplatesAsync(ct);
+        var timing = await db.AppSettings.AsNoTracking().Where(x => x.Key == LeadLifecycle.DemoReminderDayHours || x.Key == LeadLifecycle.DemoReminderFinalMinutes).ToDictionaryAsync(x => x.Key, x => x.Value ?? "", ct);
+        var dayHours = int.TryParse(timing.GetValueOrDefault(LeadLifecycle.DemoReminderDayHours), out var configuredDay) ? configuredDay : 24;
+        var finalMinutes = int.TryParse(timing.GetValueOrDefault(LeadLifecycle.DemoReminderFinalMinutes), out var configuredFinal) ? configuredFinal : 60;
         var soon = now.AddHours(25);
         var leads = await db.PlatformDemoRequests.Where(x => x.ArchivedAtUtc == null && x.Stage == LeadStage.DemoBooked
             && x.DemoAtUtc > now && x.DemoAtUtc < soon && x.WorkEmail != "").ToListAsync(ct);
         foreach (var lead in leads)
         {
-            var due = LeadLifecycle.ReminderDue(lead, now);
+            var due = LeadLifecycle.ReminderDue(lead, now, dayHours, finalMinutes);
             if (due == LeadLifecycle.DemoReminder.None || !PlatformDemoRequestService.LooksLikeEmail(lead.WorkEmail)) continue;
             var when = LeadEmails.FormatDemoTime(lead.DemoAtUtc!.Value, TimeZoneId);
             var templateName = due == LeadLifecycle.DemoReminder.HourBefore ? "demoReminderHour" : "demoReminderDay";
@@ -135,7 +154,7 @@ public sealed class LeadAutomationService(MeetToManageDbContext db, IEmailSender
             try
             {
                 await email.SendAsync(lead.WorkEmail, mail.Subject, mail.Html, ct);
-                Log(lead.Id, LeadLifecycle.AutomationActivity, due == LeadLifecycle.DemoReminder.HourBefore ? "Demo reminder sent (1 hour before)." : "Demo reminder sent (day before).");
+                Log(lead.Id, LeadLifecycle.AutomationActivity, due == LeadLifecycle.DemoReminder.HourBefore ? $"Demo reminder sent ({finalMinutes} minutes before)." : $"Demo reminder sent ({dayHours} hours before).");
                 await db.SaveChangesAsync(ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -311,7 +330,8 @@ public sealed class LeadAutomationService(MeetToManageDbContext db, IEmailSender
         var views = await db.MarketingEvents.AsNoTracking()
             .Where(x => visitors.Contains(x.VisitorId) && x.Type == MarketingEvent.PageView && x.Path == "/pricing" && x.CreatedAtUtc > windowStart)
             .Select(x => new { x.VisitorId, x.CreatedAtUtc }).ToListAsync(ct);
-        var alertTo = (configuration["Marketing:LeadAlertEmail"] ?? "").Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+        var configuredRecipients = await db.AppSettings.AsNoTracking().Where(x => x.Key == LeadLifecycle.LeadAlertRecipients).Select(x => x.Value).FirstOrDefaultAsync(ct);
+        var alertTo = (configuredRecipients ?? configuration["Marketing:LeadAlertEmail"] ?? "").Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
         foreach (var lead in watch)
         {
             var count = views.Count(v => v.VisitorId == lead.VisitorId && v.CreatedAtUtc > lead.CreatedAtUtc);

@@ -25,7 +25,7 @@ namespace iucs.meettomanage.api.Controllers;
 [Route("api/marketing/webinars")]
 public sealed class WebinarsController(
     MeetToManageDbContext db, IBlogService publishing, IJitsiTokenService jitsi, IShortLinkService shortLinks,
-    IEmailSender? email = null) : ControllerBase
+    IEmailSender? email = null, CrmAccess? crmAccess = null) : ControllerBase
 {
     private const string Prefix = BlogService.WebinarSlugPrefix;
     private const string AcademyWebinarSlug = "m2m-webinar-882af77ca6cf4ffcb9bd2dc5aa2f4712";
@@ -98,6 +98,7 @@ public sealed class WebinarsController(
     [HttpPut("manage/smtp")]
     public async Task<IActionResult> SaveSmtp(WebinarSmtpInput input, CancellationToken cancellationToken)
     {
+        if (crmAccess is not null) await crmAccess.RequireManagerAsync(cancellationToken);
         if (input.IsEnabled && (string.IsNullOrWhiteSpace(input.Host) || string.IsNullOrWhiteSpace(input.FromAddress)))
             return ValidationProblem("SMTP host and From address are required when webinar email is enabled.");
         var row = await db.Integrations.SingleOrDefaultAsync(x => x.Key == "email", cancellationToken);
@@ -119,6 +120,7 @@ public sealed class WebinarsController(
     [HttpPost("manage/smtp/test")]
     public async Task<ActionResult<object>> TestSmtp([FromBody] IntegrationsController.TestEmailRequest input, CancellationToken cancellationToken)
     {
+        if (crmAccess is not null) await crmAccess.RequireManagerAsync(cancellationToken);
         if (email is not SmtpEmailSender smtp) return StatusCode(503, new { ok = false, message = "SMTP sender is unavailable." });
         var problem = await smtp.SendTestAsync(input.To.Trim(), cancellationToken);
         return Ok(new { ok = problem is null, message = problem ?? $"Test email sent to {input.To.Trim()}." });
@@ -142,7 +144,15 @@ public sealed class WebinarsController(
     public async Task<IActionResult> Get(string slug, CancellationToken cancellationToken)
     {
         var post = await Published(DateTime.UtcNow).FirstOrDefaultAsync(row => row.Slug == slug, cancellationToken);
-        return Map(post) is { } webinar ? Ok(webinar) : NotFound();
+        if (Map(post) is not { } webinar) return NotFound();
+        var details = webinar.Details;
+        // Public attendees need event content and replay details only. SMTP, automation switches and custom
+        // e-mail copy are internal marketing configuration and must never be serialized by this endpoint.
+        return Ok(new { webinar.Id, webinar.Slug, webinar.Title, webinar.Excerpt, webinar.IsPublished, Details = new
+        {
+            details.Description, details.Benefits, details.Offers, details.Start, details.End, details.BannerImage,
+            details.HostName, details.HostRole, details.TeamName, details.HostPhoto, details.RecordingUrl, details.ReplayPublished
+        }});
     }
 
     [AllowAnonymous]
