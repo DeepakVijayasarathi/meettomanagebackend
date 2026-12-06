@@ -1,9 +1,13 @@
 using iucs.meettomanage.application.Common;
+using iucs.meettomanage.application.Common.Interfaces;
+using iucs.meettomanage.application.Dto.Marketing;
 using iucs.meettomanage.application.Services;
 using iucs.meettomanage.domain.Entities.Users;
 using iucs.meettomanage.domain.Enums;
 using iucs.meettomanage.domain.Repository;
 using Microsoft.EntityFrameworkCore;
+using System.Net;
+using System.Text;
 
 namespace iucs.meettomanage.api.Services
 {
@@ -74,13 +78,40 @@ namespace iucs.meettomanage.api.Services
             if (due && !string.IsNullOrWhiteSpace(setting.RecipientEmail))
             {
                 var analytics = scope.ServiceProvider.GetRequiredService<IMarketingAnalyticsService>();
-                var dashboard = await analytics.GetDashboardAsync(setting.Frequency == "Daily" ? 1 : 7, 330, cancellationToken);
+                var days = setting.Frequency == "Daily" ? 1 : 7;
+                var dashboard = await analytics.GetDashboardAsync(days, 330, cancellationToken);
                 var t = dashboard.Totals;
+                var assistant = scope.ServiceProvider.GetRequiredService<ISalesAssistant>();
+                var insights = await assistant.AnalyzeMarketingAsync(dashboard, cancellationToken);
+                var behaviour = await analytics.GetSiteBehaviourAsync(days, 330, cancellationToken: cancellationToken);
+                var improvements = await assistant.SuggestSiteImprovementsAsync(behaviour, cancellationToken);
+                var body = BuildGrowthReport(t.Visitors, t.DemoRequests, t.ConversionRate,
+                    t.DemoPipelineConversionRate, overdue.Count, insights, improvements);
                 await email.SendAsync(setting.RecipientEmail, $"{setting.Frequency} marketing performance report",
-                    $"<h2>Marketing performance</h2><p><b>{t.Visitors}</b> visitors · <b>{t.DemoRequests}</b> demo requests · <b>{t.ConversionRate:0.#}%</b> visitor-to-demo · <b>{t.DemoPipelineConversionRate:0.#}%</b> demo-to-won.</p><p>Overdue follow-ups: {overdue.Count}.</p>", cancellationToken);
+                    body, cancellationToken);
                 setting.LastSentAtUtc = now;
             }
             await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+
+        private static string BuildGrowthReport(int visitors, int demoRequests, double conversionRate,
+            double pipelineConversionRate, int overdueCount, MarketingAiInsightsDto insights,
+            MarketingSiteImprovementsDto improvements)
+        {
+            var body = new StringBuilder()
+                .Append("<h2>Marketing growth report</h2>")
+                .Append($"<p><b>{visitors}</b> visitors &middot; <b>{demoRequests}</b> demo requests &middot; <b>{conversionRate:0.#}%</b> visitor-to-demo &middot; <b>{pipelineConversionRate:0.#}%</b> demo-to-won.</p>")
+                .Append($"<p>Overdue follow-ups: <b>{overdueCount}</b>.</p>")
+                .Append("<h3>Growth priorities</h3>")
+                .Append($"<p>{WebUtility.HtmlEncode(insights.Summary)}</p><ol>");
+            foreach (var action in insights.NextActions.Take(5))
+                body.Append($"<li>{WebUtility.HtmlEncode(action)}</li>");
+            body.Append("</ol><h3>Website and SEO opportunities</h3><ul>");
+            foreach (var item in improvements.Improvements.Take(5))
+                body.Append($"<li><b>{WebUtility.HtmlEncode(item.Page)}</b> ({WebUtility.HtmlEncode(item.Impact)}): {WebUtility.HtmlEncode(item.Fix)}<br><small>Evidence: {WebUtility.HtmlEncode(item.Problem)}</small></li>");
+            body.Append("</ul><p><a href=\"https://meettomanage.cloud/marketing/growth\">Open the AI Growth dashboard</a></p>")
+                .Append($"<p><small>Recommendations are {(insights.AiPowered || improvements.AiPowered ? "AI-generated" : "rule-based fallback")} and are separate from the measured figures above.</small></p>");
+            return body.ToString();
         }
 
         private async Task SendDigestAsync(CancellationToken cancellationToken)
