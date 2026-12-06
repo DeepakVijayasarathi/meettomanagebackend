@@ -10,6 +10,7 @@ public static class AiUsageScope
     public const string Chatbot = "chatbot";
     public const string Copilot = "copilot";
     public const string BusinessBrief = "business-brief";
+    public const string TeachingAssistant = "teaching-assistant";
     public const string SiteChat = "site-chat";
     public const string MarketingTools = "marketing-tools";
     public const string Other = "other";

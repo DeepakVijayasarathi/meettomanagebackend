@@ -160,6 +160,12 @@ namespace iucs.meettomanage.api.Controllers
         public async Task<ActionResult<BusinessCopilotResponse>> BusinessCopilot(BusinessCopilotRequest request, CancellationToken cancellationToken) =>
             Ok(await _chatbot.AskBusinessCopilotAsync(request, cancellationToken));
 
+        /// <summary>Creates an editable homework or test draft. It never saves or publishes the assignment.</summary>
+        [HttpPost("teaching-assistant/draft")]
+        [Authorize(Roles = $"{nameof(UserRole.Admin)},{nameof(UserRole.SubAdmin)},{nameof(UserRole.Teacher)}")]
+        public async Task<ActionResult<TeachingAssistantDraftResponse>> TeachingDraft(TeachingAssistantDraftRequest request, CancellationToken cancellationToken) =>
+            Ok(await _chatbot.CreateTeachingDraftAsync(request, cancellationToken));
+
         private Guid UserId() => Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
     }
 }

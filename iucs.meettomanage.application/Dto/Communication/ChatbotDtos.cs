@@ -132,6 +132,25 @@ namespace iucs.meettomanage.application.Dto.Communication
         public bool AiPowered { get; set; }
         public DateTime GeneratedAtUtc { get; set; }
     }
+
+    public class TeachingAssistantDraftRequest
+    {
+        public string Kind { get; set; } = "Homework";
+        public string Topic { get; set; } = string.Empty;
+        public string? ExistingTitle { get; set; }
+        public string? BatchName { get; set; }
+        public int? StudentCount { get; set; }
+        public decimal? MaxMarks { get; set; }
+        public string? Guidance { get; set; }
+    }
+
+    public class TeachingAssistantDraftResponse
+    {
+        public string Title { get; set; } = string.Empty;
+        public string Instructions { get; set; } = string.Empty;
+        public bool AiPowered { get; set; }
+        public DateTime GeneratedAtUtc { get; set; }
+    }
     public class ChatFaqDto
     {
         public Guid Id { get; set; }

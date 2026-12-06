@@ -192,19 +192,19 @@ public sealed class ChatbotPlatformProviderTests : IDisposable
     private readonly TestDatabase _db = new();
     public void Dispose() => _db.Dispose();
 
-    private sealed class Client(bool platform) : IAiChatClient
+    private sealed class Client(bool platform, string response = "Answer.") : IAiChatClient
     {
         public int Calls { get; private set; }
         public bool UsesPlatformProvider => platform;
         public Task<AiChatCompletion> CompleteAsync(string endpoint, string? bearerKey, string model, IReadOnlyList<AiChatTurn> messages, int maxTokens, double temperature, CancellationToken cancellationToken = default)
-        { Calls++; return Task.FromResult(new AiChatCompletion("Answer.", 10, 5)); }
+        { Calls++; return Task.FromResult(new AiChatCompletion(response, 10, 5)); }
         public Task<IReadOnlyList<string>> ListModelsAsync(string endpoint, string? bearerKey, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<string>>([]);
     }
 
     private iucs.meettomanage.application.Services.ChatbotService Service(IAiChatClient client) => new(_db.UnitOfWork, client,
         new iucs.meettomanage.application.Helper.AesGcmPinVault(Microsoft.Extensions.Options.Options.Create(new iucs.meettomanage.application.Helper.PinVaultOptions { Key = "test-key-test-key-test-key-test-key" })),
-        Microsoft.Extensions.Options.Options.Create(new HetznerAiOptions { Endpoint = "https://inference.hetzner.com/v1", Model = "platform-model" }));
+        Microsoft.Extensions.Options.Options.Create(new HetznerAiOptions { Enabled = true, Endpoint = "https://inference.hetzner.com/v1", Model = "platform-model" }));
 
     [Fact]
     public async Task A_single_client_install_still_has_to_save_its_own_endpoint()
@@ -220,5 +220,29 @@ public sealed class ChatbotPlatformProviderTests : IDisposable
         var client = new Client(platform: true);
         Assert.Equal("Answer.", (await Service(client).TestAiAsync(new() { Message = "hi" })).Answer);
         Assert.Equal(1, client.Calls);
+    }
+
+    [Fact]
+    public async Task Teaching_assistant_returns_an_editable_structured_draft()
+    {
+        var client = new Client(platform: true, response: """{"title":"Fractions practice","instructions":"Solve five fraction problems and show each step."}""");
+
+        var result = await Service(client).CreateTeachingDraftAsync(new()
+        {
+            Kind = "Homework", Topic = "Fractions", BatchName = "Year 5", StudentCount = 18,
+        });
+
+        Assert.True(result.AiPowered);
+        Assert.Equal("Fractions practice", result.Title);
+        Assert.Contains("show each step", result.Instructions);
+        Assert.Equal(1, client.Calls);
+    }
+
+    [Fact]
+    public async Task Teaching_assistant_rejects_an_empty_topic_before_calling_ai()
+    {
+        var client = new Client(platform: true);
+        await Assert.ThrowsAsync<DomainValidationException>(() => Service(client).CreateTeachingDraftAsync(new() { Topic = " " }));
+        Assert.Equal(0, client.Calls);
     }
 }
