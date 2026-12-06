@@ -151,6 +151,23 @@ namespace iucs.meettomanage.application.Dto.Communication
         public bool AiPowered { get; set; }
         public DateTime GeneratedAtUtc { get; set; }
     }
+
+    public class AdminCommunicationDraftRequest
+    {
+        public string Purpose { get; set; } = string.Empty;
+        public string Channel { get; set; } = "WhatsApp";
+        public string Tone { get; set; } = "Warm";
+        public string Audience { get; set; } = string.Empty;
+        public string Context { get; set; } = string.Empty;
+    }
+
+    public class AdminCommunicationDraftResponse
+    {
+        public string Subject { get; set; } = string.Empty;
+        public string Body { get; set; } = string.Empty;
+        public bool AiPowered { get; set; }
+        public DateTime GeneratedAtUtc { get; set; }
+    }
     public class ChatFaqDto
     {
         public Guid Id { get; set; }

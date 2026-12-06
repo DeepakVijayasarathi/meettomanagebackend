@@ -28,6 +28,7 @@ namespace iucs.meettomanage.application.Services
         Task<BusinessAiBriefDto> GetBusinessBriefAsync(CancellationToken cancellationToken = default);
         Task<BusinessCopilotResponse> AskBusinessCopilotAsync(BusinessCopilotRequest request, CancellationToken cancellationToken = default);
         Task<TeachingAssistantDraftResponse> CreateTeachingDraftAsync(TeachingAssistantDraftRequest request, CancellationToken cancellationToken = default);
+        Task<AdminCommunicationDraftResponse> CreateAdminCommunicationDraftAsync(AdminCommunicationDraftRequest request, CancellationToken cancellationToken = default);
 
         Task<ChatMessageDto> SubmitFeedbackAsync(
             Guid userId,

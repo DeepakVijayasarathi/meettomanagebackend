@@ -166,6 +166,13 @@ namespace iucs.meettomanage.api.Controllers
         public async Task<ActionResult<TeachingAssistantDraftResponse>> TeachingDraft(TeachingAssistantDraftRequest request, CancellationToken cancellationToken) =>
             Ok(await _chatbot.CreateTeachingDraftAsync(request, cancellationToken));
 
+        /// <summary>Drafts an administrator message for review. It never sends the message.</summary>
+        [HttpPost("admin/communication-draft")]
+        [Authorize(Roles = $"{nameof(UserRole.Admin)},{nameof(UserRole.SubAdmin)}")]
+        [HasPermission(PermissionModule.Communication, PermissionAction.View)]
+        public async Task<ActionResult<AdminCommunicationDraftResponse>> AdminCommunicationDraft(AdminCommunicationDraftRequest request, CancellationToken cancellationToken) =>
+            Ok(await _chatbot.CreateAdminCommunicationDraftAsync(request, cancellationToken));
+
         private Guid UserId() => Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
     }
 }

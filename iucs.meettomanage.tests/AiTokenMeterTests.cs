@@ -245,4 +245,32 @@ public sealed class ChatbotPlatformProviderTests : IDisposable
         await Assert.ThrowsAsync<DomainValidationException>(() => Service(client).CreateTeachingDraftAsync(new() { Topic = " " }));
         Assert.Equal(0, client.Calls);
     }
+
+    [Fact]
+    public async Task Admin_communication_studio_returns_a_reviewable_email_draft()
+    {
+        var client = new Client(platform: true, response: """{"subject":"Fee reminder","body":"Hello families, this is a reminder that the verified fee is due on Friday."}""");
+
+        var result = await Service(client).CreateAdminCommunicationDraftAsync(new()
+        {
+            Purpose = "Fee reminder", Channel = "Email", Tone = "Warm", Audience = "families",
+            Context = "The verified fee is due on Friday. Ask families to contact the office with questions.",
+        });
+
+        Assert.True(result.AiPowered);
+        Assert.Equal("Fee reminder", result.Subject);
+        Assert.Contains("due on Friday", result.Body);
+        Assert.Equal(1, client.Calls);
+    }
+
+    [Fact]
+    public async Task Admin_communication_studio_rejects_unsupported_channels()
+    {
+        var client = new Client(platform: true);
+        await Assert.ThrowsAsync<DomainValidationException>(() => Service(client).CreateAdminCommunicationDraftAsync(new()
+        {
+            Purpose = "Reminder", Channel = "Social", Tone = "Warm", Audience = "families", Context = "A verified update for families.",
+        }));
+        Assert.Equal(0, client.Calls);
+    }
 }
