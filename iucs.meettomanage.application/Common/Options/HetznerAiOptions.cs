@@ -1,9 +1,9 @@
 namespace iucs.meettomanage.application.Common.Options
 {
     /// <summary>
-    /// Server-side AI provider configuration (section "HetznerAi"). Every value comes from
+    /// Server-side AI provider configuration (legacy section name "HetznerAi"). Every value comes from
     /// configuration (appsettings / environment, e.g. HetznerAi__Endpoint); nothing is hardcoded.
-    /// The API key must come from user-secrets or HetznerAi__ApiKey, never committed settings.
+    /// The current Ollama service is keyless; if authentication is enabled, its key must come from secrets.
     /// </summary>
     public class HetznerAiOptions
     {
@@ -68,7 +68,7 @@ namespace iucs.meettomanage.application.Common.Options
         public bool Enabled { get; set; } = true;
         /// <summary>Set false for a keyless self-hosted provider; authentication remains server-side when true.</summary>
         public bool ApiKeyRequired { get; set; } = true;
-        /// <summary>Never committed: HetznerAi__Marketing__ApiKey in production.</summary>
+        /// <summary>Optional provider key; inject through HetznerAi__Marketing__ApiKey rather than committed settings.</summary>
         public string ApiKey { get; set; } = string.Empty;
         public string Endpoint { get; set; } = string.Empty;
         public string Model { get; set; } = string.Empty;

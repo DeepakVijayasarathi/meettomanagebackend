@@ -24,7 +24,7 @@ namespace iucs.meettomanage.api.Services
             endpoint = _options.ResolveEndpoint(endpoint);
             var openAi = IsOpenAi(endpoint);
             var chatUrl = openAi ? Join(endpoint, "chat/completions") : endpoint;
-            // Hetzner's current Qwen reasoning models count their hidden reasoning against
+            // Qwen reasoning models can count hidden reasoning against
             // max_tokens. With the old 120-token default they often stopped with finish_reason
             // "length" before emitting message.content at all. Preserve small limits for Ollama,
             // but guarantee enough room for an OpenAI-compatible reasoning response.
@@ -32,7 +32,7 @@ namespace iucs.meettomanage.api.Services
             object payload = openAi
                 // Qwen reasoning models can otherwise spend the whole output budget on hidden
                 // reasoning and return an empty message.content (or take minutes on a grounded
-                // business prompt). Hetzner's OpenAI-compatible endpoint forwards this Qwen
+                // business prompt). Compatible endpoints forward this Qwen
                 // chat-template option, producing the concise visible answer the UI needs.
                 ? new
                 {
@@ -80,15 +80,28 @@ namespace iucs.meettomanage.api.Services
 
         public async Task<IReadOnlyList<string>> ListModelsAsync(string endpoint, string? bearerKey, CancellationToken cancellationToken = default)
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, Join(_options.ResolveEndpoint(endpoint), "models"));
+            endpoint = _options.ResolveEndpoint(endpoint);
+            var openAi = IsOpenAi(endpoint);
+            var modelsUrl = openAi ? Join(endpoint, "models") : NativeModelsUrl(endpoint);
+            using var request = new HttpRequestMessage(HttpMethod.Get, modelsUrl);
             if (!string.IsNullOrWhiteSpace(bearerKey)) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearerKey);
             using var response = await _clients.CreateClient(nameof(OllamaChatClient)).SendAsync(request, cancellationToken);
             var body = await response.Content.ReadAsStringAsync(cancellationToken);
             if (!response.IsSuccessStatusCode) throw new HttpRequestException($"AI provider returned {(int)response.StatusCode} while listing models.");
             using var json = JsonDocument.Parse(body);
-            if (!json.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array) return [];
-            return data.EnumerateArray().Select(x => x.TryGetProperty("id", out var id) ? id.GetString() : null)
+            var collectionName = openAi ? "data" : "models";
+            var modelName = openAi ? "id" : "name";
+            if (!json.RootElement.TryGetProperty(collectionName, out var data) || data.ValueKind != JsonValueKind.Array) return [];
+            return data.EnumerateArray().Select(x => x.TryGetProperty(modelName, out var id) ? id.GetString() : null)
                 .Where(x => !string.IsNullOrWhiteSpace(x)).Cast<string>().OrderBy(x => x).ToList();
+        }
+
+        private static string NativeModelsUrl(string endpoint)
+        {
+            var value = endpoint.TrimEnd('/');
+            if (value.EndsWith("/api/chat", StringComparison.OrdinalIgnoreCase))
+                value = value[..^"/api/chat".Length];
+            return $"{value}/api/tags";
         }
 
         private static bool IsOpenAi(string endpoint) => endpoint.TrimEnd('/').EndsWith("/v1", StringComparison.OrdinalIgnoreCase)

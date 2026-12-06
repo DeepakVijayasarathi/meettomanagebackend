@@ -96,15 +96,9 @@ pipeline {
         stage('Run Container') {
             steps {
               script {
-              // The academy AI provider is optional: a missing credential must not take the API
-              // down after the old container is already gone. Marketing uses keyless self-hosted Ollama.
+              // Every AI feature uses the platform's keyless Ollama endpoint. Browsers and
+              // academy tenants never call that provider directly.
               def optionalCredentials = []
-              try {
-                  withCredentials([string(credentialsId: 'meettomanage-hetzner-ai-api-key', variable: 'HETZNER_AI_PROBE')]) {}
-                  optionalCredentials << string(credentialsId: 'meettomanage-hetzner-ai-api-key', variable: 'HETZNER_AI_API_KEY')
-              } catch (err) {
-                  echo "WARNING: credential 'meettomanage-hetzner-ai-api-key' not found -- deploying without the chat assistant."
-              }
               // Resend (HTTP email API) is optional too: without it, mail still goes through each
               // academy's own SMTP settings, and is only logged where none are set.
               try {
@@ -153,7 +147,16 @@ pipeline {
                       -e Storage__S3__SecretKey="\${S3_SECRET_KEY}" \
                       -e Storage__S3__BucketName="${STORAGE_S3_BUCKET_NAME}" \
                       -e Monitoring__Servers__0__SshPassword="\${SSH_PASS_0}" \
-                      -e HetznerAi__ApiKey="\${HETZNER_AI_API_KEY:-}" \
+                      -e HetznerAi__Enabled=true \
+                      -e HetznerAi__ApiKeyRequired=false \
+                      -e HetznerAi__ApiKey="" \
+                      -e HetznerAi__Endpoint="https://11434-agrd4wlfnbcaftkxecb3igchtq.instabox.tech/v1" \
+                      -e HetznerAi__Model="qwen3.5:2b" \
+                      -e HetznerAi__FallbackModel="" \
+                      -e HetznerAi__Marketing__Enabled=true \
+                      -e HetznerAi__Marketing__ApiKeyRequired=false \
+                      -e HetznerAi__Marketing__Endpoint="https://11434-agrd4wlfnbcaftkxecb3igchtq.instabox.tech/v1" \
+                      -e HetznerAi__Marketing__Model="qwen3.5:2b" \
                       -e Resend__ApiKey="\${RESEND_API_KEY:-}" \
                       -e Resend__From="Meet to Manage <notifications@meettomanage.cloud>" \
                       -e Marketing__LeadAlertEmail="deepanvijayasarathi32@gmail.com" \
@@ -237,7 +240,6 @@ pipeline {
 //   meettomanage-ssh-password-server0  (Monitoring server 0)
 //   meettomanage-platform-admin-hash   (BCrypt hash from
 //                                       `dotnet iucs.meettomanage.api.dll platform-password-hash`)
-//   meettomanage-hetzner-ai-api-key    (optional)
 //   meettomanage-resend-api-key        (optional; Resend email API key, used when an
 //                                       academy has no SMTP set up, e.g. new-lead alerts)
 // ---------------------------------------------------------------------------------------

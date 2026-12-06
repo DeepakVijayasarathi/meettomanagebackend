@@ -118,12 +118,12 @@ seed. Workers discover Active tenants within 15 seconds and stop for suspended
 tenants. Suspending a tenant rejects new requests and hub operations; it does not
 undo work that had already started.
 
-## AI usage (Hetzner)
+## AI usage (Ollama)
 
 Academies and the marketing site use AI separately:
 
 - **Academies** (Mito, portal chatbot, business copilot, business brief) always run on
-  the platform key (`HetznerAi:ApiKey`, `Endpoint`, `Model`) through
+  the platform provider (`HetznerAi:Endpoint`, `Model`; the section name is retained for compatibility) through
   `MeteredAiChatClient`. An endpoint or key an academy saved in its own settings is
   ignored in tenant mode. Before each call the academy's monthly allowance is
   checked: the plan limit `max_ai_tokens_per_month` (prompt + reply tokens per
@@ -134,14 +134,14 @@ Academies and the marketing site use AI separately:
   `HetznerAi:Marketing:*`. Production uses the server-side, keyless Ollama endpoint configured
   in `appsettings.json`; the browser continues to call the Meet to Manage API and never calls
   Ollama directly. `HetznerAi:Marketing:Enabled=false` switches it off without affecting academies.
-  Its usage is never counted against an academy.
+  All current production defaults point to the same Ollama model. Marketing usage is never counted against an academy.
 
 Every call's tokens are added to the master table `ai_token_usage` (one row per
 tenant, month and feature; marketing uses the empty GUID). Operators see it on
 **AI usage** (`/platform/ai-usage`, `GET /api/platform/ai-usage?month=yyyy-MM`).
 Academies see their own allowance in the AI settings panel
-(`GET /api/saas-billing/ai-usage`). In Jenkins, the optional credential
-The marketing Ollama provider does not use a Jenkins API-key credential.
+(`GET /api/saas-billing/ai-usage`). The current Ollama provider does not use a
+Jenkins API-key credential.
 
 ## Directory consistency
 

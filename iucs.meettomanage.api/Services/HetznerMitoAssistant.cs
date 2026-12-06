@@ -6,7 +6,7 @@ using Microsoft.Extensions.Options;
 
 namespace iucs.meettomanage.api.Services;
 
-/// <summary>Student learning companion backed by Hetzner Inference. The provider key never leaves the API.</summary>
+/// <summary>Student learning companion backed by the platform's Ollama service. Provider configuration never leaves the API.</summary>
 public class HetznerMitoAssistant : IMitoAssistant
 {
     private readonly IAiChatClient _client;

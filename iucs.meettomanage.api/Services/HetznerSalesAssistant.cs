@@ -20,7 +20,7 @@ using Microsoft.Extensions.Options;
 namespace iucs.meettomanage.api.Services
 {
     /// <summary>
-    /// Marketing-site chat assistant backed by Hetzner's OpenAI-compatible inference API. Stateless:
+    /// Marketing-site chat assistant backed by the configured OpenAI-compatible Ollama API. Stateless:
     /// the site sends the whole conversation each turn. The API key stays server-side
     /// so it never reaches the browser. The model can book a platform demo itself through a
     /// book_demo function call, which lands in the same queue as the public /get-started form.
@@ -200,7 +200,7 @@ namespace iucs.meettomanage.api.Services
         {
             _httpClientFactory = httpClientFactory;
             _demoRequests = demoRequests;
-            // The marketing site runs on its own HetznerAi:Marketing settings (each blank value falls back to the
+            // The marketing site runs on its own legacy HetznerAi:Marketing settings (each blank value falls back to the
             // main one) and is metered apart from every academy.
             _options = options.Value.ForMarketing();
             _logger = logger;
@@ -567,7 +567,7 @@ namespace iucs.meettomanage.api.Services
             }
             catch (Exception ex) when (ex is JsonException or HttpRequestException or ExternalServiceException)
             {
-                _logger.LogWarning(ex, "Hetzner marketing analysis unavailable; using measured-data fallback.");
+                _logger.LogWarning(ex, "Marketing AI analysis unavailable; using measured-data fallback.");
             }
             return fallback;
         }
@@ -645,7 +645,7 @@ namespace iucs.meettomanage.api.Services
             }
             catch (Exception ex) when (ex is JsonException or HttpRequestException or ExternalServiceException or InvalidOperationException)
             {
-                _logger.LogWarning(ex, "Hetzner visitor analysis unavailable; using rule-based read.");
+                _logger.LogWarning(ex, "Marketing AI visitor analysis unavailable; using rule-based read.");
             }
             return fallback;
         }
@@ -727,7 +727,7 @@ namespace iucs.meettomanage.api.Services
             }
             catch (Exception ex) when (ex is JsonException or HttpRequestException or ExternalServiceException or InvalidOperationException)
             {
-                _logger.LogWarning(ex, "Hetzner blog draft unavailable; returning the outline as a skeleton.");
+                _logger.LogWarning(ex, "Marketing AI blog draft unavailable; returning the outline as a skeleton.");
             }
             return fallback;
         }
@@ -825,7 +825,7 @@ namespace iucs.meettomanage.api.Services
             }
             catch (Exception ex) when (ex is JsonException or HttpRequestException or ExternalServiceException or InvalidOperationException)
             {
-                _logger.LogWarning(ex, "Hetzner site improvements unavailable; using rule-based checks.");
+                _logger.LogWarning(ex, "Marketing AI site improvements unavailable; using rule-based checks.");
             }
             return fallback;
         }
@@ -910,7 +910,7 @@ namespace iucs.meettomanage.api.Services
             }
             catch (Exception ex) when (ex is JsonException or HttpRequestException or ExternalServiceException or InvalidOperationException)
             {
-                _logger.LogWarning(ex, "Hetzner blog analysis unavailable; using measured-data fallback.");
+                _logger.LogWarning(ex, "Marketing AI blog analysis unavailable; using measured-data fallback.");
             }
             return fallback;
         }
@@ -965,7 +965,7 @@ namespace iucs.meettomanage.api.Services
             }
             catch (Exception ex) when (ex is JsonException or HttpRequestException or ExternalServiceException or InvalidOperationException)
             {
-                _logger.LogWarning(ex, "Hetzner blog suggestions unavailable; using measured-data fallback.");
+                _logger.LogWarning(ex, "Marketing AI blog suggestions unavailable; using measured-data fallback.");
             }
             return fallback;
         }
@@ -1196,14 +1196,14 @@ namespace iucs.meettomanage.api.Services
                     var message = JsonNode.Parse(body)?["choices"]?[0]?["message"] as JsonObject;
                     if (message is null)
                     {
-                        _logger.LogWarning("Hetzner AI {Model} returned no message: {Detail}", models[i], body);
+                        _logger.LogWarning("Marketing AI {Model} returned no message: {Detail}", models[i], body);
                         return (models[i], null);
                     }
 
                     return (models[i], message);
                 }
 
-                _logger.LogWarning("Hetzner AI {Model} chat completion failed: {Status} {Detail}", models[i], status, body);
+                _logger.LogWarning("Marketing AI {Model} chat completion failed: {Status} {Detail}", models[i], status, body);
                 var retryable = status is 0 or 429 or 500 or 503 or 504;
                 if (!retryable)
                 {

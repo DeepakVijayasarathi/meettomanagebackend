@@ -157,6 +157,19 @@ public sealed class AiTokenMeterTests : IDisposable
         Assert.Empty(handler.Requests);
     }
 
+    [Fact]
+    public async Task Native_ollama_model_discovery_uses_api_tags()
+    {
+        var handler = new StubHandler("""{"models":[{"name":"qwen3.5:2b"},{"name":"gemma:latest"}]}""");
+        var options = Microsoft.Extensions.Options.Options.Create(new HetznerAiOptions());
+        var client = new OllamaChatClient(new StubFactory(handler), options);
+
+        var models = await client.ListModelsAsync("http://ollama.internal:11434/api/chat", null);
+
+        Assert.Equal(["gemma:latest", "qwen3.5:2b"], models);
+        Assert.Equal("http://ollama.internal:11434/api/tags", Assert.Single(handler.Requests).Url);
+    }
+
     private sealed class StubFactory(HttpMessageHandler handler) : IHttpClientFactory
     {
         public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);

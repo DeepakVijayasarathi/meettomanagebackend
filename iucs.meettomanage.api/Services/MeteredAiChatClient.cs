@@ -8,7 +8,7 @@ using Microsoft.Extensions.Options;
 namespace iucs.meettomanage.api.Services;
 
 /// <summary>
-/// The AI client academies use in multi-tenant mode. Every call goes to the platform's own provider (HetznerAi
+/// The AI client academies use in multi-tenant mode. Every call goes to the platform's own Ollama provider (legacy HetznerAi
 /// endpoint, key and model); an endpoint or key an academy saved is ignored, so its usage cannot leave the meter.
 /// Each call is refused once the academy's monthly token allowance is used up, and its tokens are recorded against
 /// that academy in the master database.
