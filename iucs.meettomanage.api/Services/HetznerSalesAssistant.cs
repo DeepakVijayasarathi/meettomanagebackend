@@ -1243,7 +1243,8 @@ namespace iucs.meettomanage.api.Services
             using var request = new HttpRequestMessage(
                 HttpMethod.Post,
                 $"{_options.ResolveEndpoint(_options.Endpoint).TrimEnd('/')}/chat/completions");
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _options.ApiKey);
+            if (_options.ApiKeyRequired)
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _options.ApiKey);
             request.Content = new StringContent(payload, Encoding.UTF8, "application/json");
 
             try

@@ -42,6 +42,27 @@ public class HetznerSalesAssistantTests
     }
 
     [Fact]
+    public async Task Keyless_marketing_provider_omits_authorization_header()
+    {
+        var handler = new FakeHandler((HttpStatusCode.OK, OkBody));
+        var assistant = Create(handler, new()
+        {
+            Enabled = true,
+            ApiKeyRequired = false,
+            Endpoint = "https://ollama.test/v1",
+            Model = "qwen3.5:2b",
+            Marketing = new() { ApiKeyRequired = false },
+        });
+
+        Assert.Equal("Hello from Hetzner AI.", (await assistant.ReplyAsync(Conversation)).Reply);
+        var sent = Assert.Single(handler.Requests);
+        Assert.Equal("https://ollama.test/v1/chat/completions", sent.Url);
+        Assert.Null(sent.ApiKey);
+        using var payload = JsonDocument.Parse(sent.Body);
+        Assert.Equal("qwen3.5:2b", payload.RootElement.GetProperty("model").GetString());
+    }
+
+    [Fact]
     public async Task Disabled_flag_uses_rule_based_fallback_even_with_key()
     {
         var handler = new FakeHandler((HttpStatusCode.OK, OkBody));

@@ -131,9 +131,9 @@ Academies and the marketing site use AI separately:
   and a used-up allowance is refused with HTTP 402 until the 1st. The check runs
   before the call, so the last reply of a month may run a little over the limit.
 - **Marketing site** (website chat, blog drafts, marketing insights) uses
-  `HetznerAi:Marketing:*`. Each blank value falls back to the main setting, so
-  setting only `HetznerAi__Marketing__ApiKey` gives it its own key and bill.
-  `HetznerAi:Marketing:Enabled=false` switches it off without affecting academies.
+  `HetznerAi:Marketing:*`. Production uses the server-side, keyless Ollama endpoint configured
+  in `appsettings.json`; the browser continues to call the Meet to Manage API and never calls
+  Ollama directly. `HetznerAi:Marketing:Enabled=false` switches it off without affecting academies.
   Its usage is never counted against an academy.
 
 Every call's tokens are added to the master table `ai_token_usage` (one row per
@@ -141,7 +141,7 @@ tenant, month and feature; marketing uses the empty GUID). Operators see it on
 **AI usage** (`/platform/ai-usage`, `GET /api/platform/ai-usage?month=yyyy-MM`).
 Academies see their own allowance in the AI settings panel
 (`GET /api/saas-billing/ai-usage`). In Jenkins, the optional credential
-`meettomanage-hetzner-ai-marketing-api-key` supplies the marketing key.
+The marketing Ollama provider does not use a Jenkins API-key credential.
 
 ## Directory consistency
 

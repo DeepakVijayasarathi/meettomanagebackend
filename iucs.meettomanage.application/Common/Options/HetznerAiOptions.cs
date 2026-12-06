@@ -11,6 +11,8 @@ namespace iucs.meettomanage.application.Common.Options
 
         /// <summary>Master switch for the server-configured assistants (marketing site, Mito).</summary>
         public bool Enabled { get; set; }
+        /// <summary>False only for a trusted keyless provider such as a private/self-hosted Ollama endpoint.</summary>
+        public bool ApiKeyRequired { get; set; } = true;
         public string ApiKey { get; set; } = string.Empty;
         /// <summary>Provider base URL. Also the default endpoint offered for the portal chatbot.</summary>
         public string Endpoint { get; set; } = string.Empty;
@@ -34,6 +36,7 @@ namespace iucs.meettomanage.application.Common.Options
             return new HetznerAiOptions
             {
                 Enabled = Enabled && Marketing.Enabled,
+                ApiKeyRequired = Marketing.ApiKeyRequired,
                 ApiKey = Pick(Marketing.ApiKey, ApiKey),
                 Endpoint = Pick(Marketing.Endpoint, Endpoint),
                 Model = Pick(Marketing.Model, Model),
@@ -45,7 +48,7 @@ namespace iucs.meettomanage.application.Common.Options
 
         /// <summary>True only when enabled and the endpoint, model and key are all configured.</summary>
         public bool IsConfigured => Enabled
-            && !string.IsNullOrWhiteSpace(ApiKey)
+            && (!ApiKeyRequired || !string.IsNullOrWhiteSpace(ApiKey))
             && !string.IsNullOrWhiteSpace(Endpoint)
             && !string.IsNullOrWhiteSpace(Model);
 
@@ -63,6 +66,8 @@ namespace iucs.meettomanage.application.Common.Options
     {
         /// <summary>Switches the marketing site's assistants off without affecting academies.</summary>
         public bool Enabled { get; set; } = true;
+        /// <summary>Set false for a keyless self-hosted provider; authentication remains server-side when true.</summary>
+        public bool ApiKeyRequired { get; set; } = true;
         /// <summary>Never committed: HetznerAi__Marketing__ApiKey in production.</summary>
         public string ApiKey { get; set; } = string.Empty;
         public string Endpoint { get; set; } = string.Empty;

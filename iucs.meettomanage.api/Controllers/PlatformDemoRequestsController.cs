@@ -160,7 +160,7 @@ namespace iucs.meettomanage.api.Controllers
             return Ok(await _salesAssistant.WriteBlogDraftAsync(idea, style, cancellationToken));
         }
 
-        /// <summary>Hetzner AI analysis of the same anonymous, aggregate marketing dashboard data.</summary>
+        /// <summary>Server-side AI analysis of the same anonymous, aggregate marketing dashboard data.</summary>
         [HttpGet("analytics/insights")]
         [Authorize(Roles = nameof(UserRole.Marketing))]
         public async Task<ActionResult<MarketingAiInsightsDto>> AnalyticsInsights(
@@ -185,7 +185,7 @@ namespace iucs.meettomanage.api.Controllers
         }
 
         /// <summary>
-        /// The marketing site's Hetzner AI assistant. It can also book a platform demo into the
+        /// The marketing site's server-side AI assistant. It can also book a platform demo into the
         /// same queue as <see cref="RequestDemo"/>. Anonymous, so rate-limited per IP.
         /// </summary>
         [HttpPost("chat")]
