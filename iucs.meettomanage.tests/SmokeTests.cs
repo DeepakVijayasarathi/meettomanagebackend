@@ -12592,7 +12592,7 @@ namespace iucs.meettomanage.tests
             Assert.Equal(3, b.Visitors);
             Assert.Equal(3, b.Visits);
             Assert.Equal(1, b.SinglePageVisits);
-            Assert.Equal([3, 0, 1, 2, 1, 1, 0, 0, 0], b.Funnel.Select(f => f.Visitors).ToArray());
+            Assert.Equal([3, 0, 1, 2, 1, 1, 0, 0, 0, 0], b.Funnel.Select(f => f.Visitors).ToArray());
             var home = Assert.Single(b.Pages, p => p.Path == "/");
             Assert.Equal(45, home.AvgSeconds);          // (60 + 30) / 2; B's lone view is not timed
             Assert.Equal(33.3, home.ExitRate);          // 1 of 3 home views ended a visit
