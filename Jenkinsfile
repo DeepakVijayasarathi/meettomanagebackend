@@ -151,12 +151,12 @@ pipeline {
                       -e HetznerAi__ApiKeyRequired=false \
                       -e HetznerAi__ApiKey="" \
                       -e HetznerAi__Endpoint="https://11434-agrd4wlfnbcaftkxecb3igchtq.instabox.tech/v1" \
-                      -e HetznerAi__Model="qwen3.5:2b" \
+                      -e HetznerAi__Model="qwen3.5:4b" \
                       -e HetznerAi__FallbackModel="" \
                       -e HetznerAi__Marketing__Enabled=true \
                       -e HetznerAi__Marketing__ApiKeyRequired=false \
                       -e HetznerAi__Marketing__Endpoint="https://11434-agrd4wlfnbcaftkxecb3igchtq.instabox.tech/v1" \
-                      -e HetznerAi__Marketing__Model="qwen3.5:2b" \
+                      -e HetznerAi__Marketing__Model="qwen3.5:4b" \
                       -e Resend__ApiKey="\${RESEND_API_KEY:-}" \
                       -e Resend__From="Meet to Manage <notifications@meettomanage.cloud>" \
                       -e Marketing__LeadAlertEmail="deepanvijayasarathi32@gmail.com" \

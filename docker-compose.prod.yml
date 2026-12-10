@@ -80,12 +80,12 @@ services:
       HetznerAi__ApiKeyRequired: "false"
       HetznerAi__ApiKey: ""
       HetznerAi__Endpoint: https://11434-agrd4wlfnbcaftkxecb3igchtq.instabox.tech/v1
-      HetznerAi__Model: qwen3.5:2b
+      HetznerAi__Model: qwen3.5:4b
       HetznerAi__FallbackModel: ""
       HetznerAi__Marketing__Enabled: "true"
       HetznerAi__Marketing__ApiKeyRequired: "false"
       HetznerAi__Marketing__Endpoint: https://11434-agrd4wlfnbcaftkxecb3igchtq.instabox.tech/v1
-      HetznerAi__Marketing__Model: qwen3.5:2b
+      HetznerAi__Marketing__Model: qwen3.5:4b
     volumes:
       - reader_nest_uploads:/app/uploads
     ports:
