@@ -7,6 +7,8 @@ using iucs.meettomanage.application.Common;
 using iucs.meettomanage.application.Common.Exceptions;
 using iucs.meettomanage.application.Common.Interfaces;
 using iucs.meettomanage.application.Common.Options;
+using iucs.meettomanage.application.Dto.Settings;
+using iucs.meettomanage.application.Services;
 using iucs.meettomanage.domain.Data;
 using iucs.meettomanage.domain.Entities.Saas;
 using Microsoft.Data.Sqlite;
@@ -119,7 +121,7 @@ public sealed class AiTokenMeterTests : IDisposable
 
     private const string Reply = """{"choices":[{"message":{"content":"Here you go."}}],"usage":{"prompt_tokens":40,"completion_tokens":12}}""";
 
-    private (MeteredAiChatClient Client, StubHandler Handler, AiTokenMeter Meter) Metered(Guid tenantId, long? limit = null)
+    private (MeteredAiChatClient Client, StubHandler Handler, AiTokenMeter Meter) Metered(Guid tenantId, long? limit = null, bool aiEnabled = true)
     {
         var handler = new StubHandler(Reply);
         var options = Microsoft.Extensions.Options.Options.Create(new HetznerAiOptions
@@ -129,7 +131,7 @@ public sealed class AiTokenMeterTests : IDisposable
         var meter = _master.Meter(limit is { } l ? new Dictionary<Guid, long> { [tenantId] = l } : new Dictionary<Guid, long>());
         var tenant = new TenantContext();
         tenant.Bind(tenantId, "academy", "Host=unused;Database=mt_test");
-        return (new MeteredAiChatClient(new OllamaChatClient(new StubFactory(handler), options), options, tenant, meter), handler, meter);
+        return (new MeteredAiChatClient(new OllamaChatClient(new StubFactory(handler), options), options, tenant, meter, new TenantSettings(aiEnabled)), handler, meter);
     }
 
     [Fact]
@@ -158,6 +160,19 @@ public sealed class AiTokenMeterTests : IDisposable
     }
 
     [Fact]
+    public async Task A_tenant_that_disables_ai_never_reaches_the_provider()
+    {
+        var (client, handler, _) = Metered(AcademyA, aiEnabled: false);
+
+        var error = await Assert.ThrowsAsync<ForbiddenException>(() =>
+            client.CompleteAsync("", null, "", [new AiChatTurn("user", "hi")], 300, 0.3));
+
+        Assert.Contains("disabled for this academy", error.Message);
+        Assert.Empty(handler.Requests);
+        await Assert.ThrowsAsync<ForbiddenException>(() => client.ListModelsAsync("", null));
+    }
+
+    [Fact]
     public async Task Native_ollama_model_discovery_uses_api_tags()
     {
         var handler = new StubHandler("""{"models":[{"name":"qwen3.5:2b"},{"name":"gemma:latest"}]}""");
@@ -173,6 +188,18 @@ public sealed class AiTokenMeterTests : IDisposable
     private sealed class StubFactory(HttpMessageHandler handler) : IHttpClientFactory
     {
         public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
+    }
+
+    private sealed class TenantSettings(bool enabled) : ISettingsService
+    {
+        private readonly IReadOnlyList<SettingDto> _settings =
+            [new() { Key = "ai.enabled", Value = enabled ? "true" : "false", IsPublic = true }];
+
+        public Task<IReadOnlyList<SettingDto>> GetPublicAsync(CancellationToken cancellationToken = default) => Task.FromResult(_settings);
+        public Task<IReadOnlyList<SettingDto>> GetAllAsync(CancellationToken cancellationToken = default) => Task.FromResult(_settings);
+        public Task<IReadOnlyList<SettingDto>> GetMarketingAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<SettingDto>>([]);
+        public Task<IReadOnlyList<SettingDto>> UpsertAsync(IReadOnlyList<UpdateSettingRequest> updates, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<SettingDto>> UpsertMarketingAsync(IReadOnlyList<UpdateSettingRequest> updates, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
     private sealed class StubHandler(string body) : HttpMessageHandler
