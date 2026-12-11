@@ -621,11 +621,16 @@ namespace iucs.meettomanage.tests
             var reviewer = await _db.SeedUserAsync($"adm-{Guid.NewGuid():N}@test.com", "x", UserRole.Admin);
             var first = await FlagAClassAsync();
             Assert.Null(first.DeliveredMinutes); // no attendance recorded at all
+            var firstItem = await _db.Context.PayoutItems.FirstAsync(i => i.Id == first.ItemId);
+            firstItem.Note = new string('x', PayoutItem.NoteMaxLength);
+            await _db.Context.SaveChangesAsync();
             var rejected = await payouts.DecideApprovalAsync(first.ItemId, reviewer.Id,
                 new DecidePayoutApprovalRequest { Decision = PayoutReviewDecision.Rejected, Note = "Class didn't happen" });
             Assert.Equal(0m, rejected.Amount);
             Assert.Equal(PayoutReviewDecision.Rejected, rejected.Decision);
             Assert.Equal(450m, rejected.FullAmount);
+            Assert.True(rejected.Note!.Length <= PayoutItem.NoteMaxLength);
+            Assert.Contains("Class didn't happen", rejected.Note);
 
             var second = await FlagAClassAsync();
             var full = await payouts.DecideApprovalAsync(second.ItemId, reviewer.Id,
@@ -2455,6 +2460,11 @@ namespace iucs.meettomanage.tests
 
             var listed = await CreateBillingService().ListInvoicesAsync(null, parentProfile.Id, page: 1, pageSize: 10);
             Assert.Equal("Karthik R", Assert.Single(listed.Items).ChildName);
+
+            var searched = await CreateBillingService().ListInvoicesAsync(
+                null, parentProfile.Id, page: 1, pageSize: 10, search: "  kArThIk r ");
+            Assert.Equal(1, searched.TotalCount);
+            Assert.Equal(listed.Items[0].Id, Assert.Single(searched.Items).Id);
         }
 
         [Fact]
@@ -2532,6 +2542,12 @@ namespace iucs.meettomanage.tests
 
             var third = await billing.ListInvoicesAsync(null, parentProfile.Id, page: 3, pageSize: 2);
             Assert.Single(third.Items);
+
+            var oldest = third.Items.Single();
+            var searched = await billing.ListInvoicesAsync(
+                null, parentProfile.Id, page: 1, pageSize: 2, search: oldest.InvoiceNumber.ToLowerInvariant());
+            Assert.Equal(1, searched.TotalCount);
+            Assert.Equal(oldest.Id, Assert.Single(searched.Items).Id);
 
             // A caller asking for the whole table gets a bounded page back, not a table scan.
             var greedy = await billing.ListInvoicesAsync(null, parentProfile.Id, page: 1, pageSize: 100_000);
@@ -4895,8 +4911,10 @@ namespace iucs.meettomanage.tests
         }
 
         /// <summary>Client request 2026-10-02: two kids in one demo each need their own payment link.</summary>
-        [Fact]
-        public async Task DirectAdmission_ForSiblingFromADemo_GetsItsOwnPaymentLinkOnTheSameParent()
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task DirectAdmission_FromSharedDemo_UsesTheConfirmedGuardian(bool differentFamily)
         {
             var teacherUser = await _db.SeedUserAsync($"t-{Guid.NewGuid():N}@test.com", "x", UserRole.Teacher);
             var teacher = new TeacherProfile { UserId = teacherUser.Id };
@@ -4915,18 +4933,22 @@ namespace iucs.meettomanage.tests
             {
                 ParentName = "Ravi Iyer", ParentEmail = "ravi.iyer@example.com", ParentPhone = "9777777777", ChildName = "Anu",
                 TeacherProfileId = teacher.Id, ScheduledStartAtUtc = start, ScheduledEndAtUtc = start.AddMinutes(30),
-                Participants = [new DemoParticipantDto { Name = "Kavi", IsChild = true }],
+                Participants =
+                [
+                    new DemoParticipantDto { Name = "Kavi", IsChild = true },
+                    new DemoParticipantDto { Name = "Other Parent", Email = "other@example.com", Phone = "9888888888" },
+                ],
             });
 
             var sibling = await demoService.CreateDirectAdmissionLeadAsync(new CreateDirectAdmissionLeadRequest
             {
                 SiblingOfBookingId = demo.Id, ChildName = "Kavi",
-                // Ignored: a sibling always takes the original lead's parent.
-                ParentName = "Someone Else", ParentEmail = "other@example.com",
+                UseDifferentParent = differentFamily,
+                ParentName = "Other Parent", ParentEmail = "other@example.com", ParentPhone = "9888888888",
             });
 
-            Assert.Equal("ravi.iyer@example.com", sibling.ParentEmail);
-            Assert.Equal("Ravi Iyer", sibling.ParentName);
+            Assert.Equal(differentFamily ? "other@example.com" : "ravi.iyer@example.com", sibling.ParentEmail);
+            Assert.Equal(differentFamily ? "Other Parent" : "Ravi Iyer", sibling.ParentName);
             Assert.Null(sibling.ClassSessionId);
             Assert.Equal(0m, sibling.PayableAmount);
 
@@ -4939,8 +4961,24 @@ namespace iucs.meettomanage.tests
             Assert.NotEqual(first.Booking.InvoiceId, second.Booking.InvoiceId);
             Assert.Contains("Kavi", second.ShareMessage);
             var invoices = await _db.Context.Invoices.Where(i => i.Id == first.Booking.InvoiceId || i.Id == second.Booking.InvoiceId).ToListAsync();
-            Assert.Single(invoices.Select(i => i.ParentProfileId).Distinct());
+            Assert.Equal(differentFamily ? 2 : 1, invoices.Select(i => i.ParentProfileId).Distinct().Count());
             Assert.All(invoices, i => Assert.NotEqual(InvoiceStatus.Cancelled, i.Status));
+            if (!differentFamily) return;
+
+            await CreateBillingService().RecordPaymentAsync(second.Booking.InvoiceId!.Value, new RecordPaymentRequest { Amount = 4000 });
+            _emailSender.Sent.Clear();
+            var lead = await _db.Context.DemoBookings.SingleAsync(b => b.Id == sibling.Id);
+            lead.ParentEmail = "ravi.iyer@example.com";
+            await _db.Context.SaveChangesAsync();
+            await Assert.ThrowsAsync<DomainValidationException>(() => admission.VerifyAndEnrollAsync(sibling.Id));
+            Assert.Empty(_emailSender.Sent);
+
+            lead.ParentEmail = "other@example.com";
+            await _db.Context.SaveChangesAsync();
+            await admission.VerifyAndEnrollAsync(sibling.Id);
+            var welcome = Assert.Single(_emailSender.Sent);
+            Assert.Equal("other@example.com", welcome.To);
+            Assert.Contains("PIN", welcome.Body);
         }
 
         /// <summary>Client request 2026-10-02: a family that wants to enroll without a demo.</summary>
@@ -9089,6 +9127,9 @@ namespace iucs.meettomanage.tests
             // The admin only now enters the batch's per-class payout.
             var trackedBatch = await _db.Context.Batches.FirstAsync(b => b.Id == batch.Id);
             trackedBatch.TeacherPayoutPerClass = 150m;
+            var item = await _db.Context.PayoutItems.FirstAsync(i => i.ClassSessionId == session.Id);
+            var originalNote = new string('x', PayoutItem.NoteMaxLength);
+            item.Note = originalNote;
             await _db.Context.SaveChangesAsync();
 
             var summary = await CreatePayoutService().GetMyEarningsSummaryAsync(teacherUser.Id, session.ScheduledStartAtUtc.Year, session.ScheduledStartAtUtc.Month);
@@ -9097,10 +9138,63 @@ namespace iucs.meettomanage.tests
             Assert.Equal(1, row.ClassesTaken);
             Assert.Equal(150m, row.TotalEarned);
             Assert.Equal(150m, summary.TotalAmount);
+            Assert.Equal(originalNote, item.Note);
 
             // Idempotent: reading again must not price it twice.
             var again = await CreatePayoutService().GetMyEarningsSummaryAsync(teacherUser.Id, session.ScheduledStartAtUtc.Year, session.ScheduledStartAtUtc.Month);
             Assert.Equal(150m, again.TotalAmount);
+        }
+
+        [Fact]
+        public async Task TeacherEarnings_KeepsManualZeroAndShowsDemoAddition()
+        {
+            var (batch, _, session) = await SeedBatchWithSessionAsync(totalSessions: 1);
+            var teacher = (await _db.Context.TeacherProfiles.FindAsync(session.TeacherProfileId))!;
+            batch.TeacherPayoutPerClass = 150m;
+            await _db.Context.SaveChangesAsync();
+            await SeedFullTeacherAttendanceAsync(session);
+            await CreateSessionService().CompleteAsync(session.Id, new CompleteSessionRequest());
+
+            var payout = await _db.Context.Payouts.AsNoTracking().SingleAsync();
+            var item = await _db.Context.PayoutItems.AsNoTracking().SingleAsync();
+            Assert.False(item.RequiresReview);
+            Assert.Equal(150m, item.Amount);
+
+            var service = CreatePayoutService();
+            var reason = new string('x', 500);
+            var corrected = await service.AdjustItemAsync(payout.Id, item.Id,
+                new AdjustPayoutItemRequest { NewAmount = 0m, Reason = reason });
+            Assert.True(Assert.Single(corrected.Items).Note!.Length <= PayoutItem.NoteMaxLength);
+            Assert.Equal(reason, Assert.Single(await service.GetHistoryAsync(payout.Id)).Reason);
+
+            // Reproduce a row already corrupted by the legacy background repricer: its audit
+            // note still proves the latest manual choice was zero, but the structured marker was
+            // absent and the amount/total had been put back to the batch rate.
+            var legacyItem = await _db.Context.PayoutItems.FirstAsync(i => i.Id == item.Id);
+            legacyItem.AmountBeforeReview = null;
+            legacyItem.Amount = 150m;
+            legacyItem.Note = "Adjusted from 150.00 to 0.00: Coordinator class (re-priced at the batch's per-class payout, set after this class was completed)";
+            var legacyPayout = await _db.Context.Payouts.FirstAsync(p => p.Id == payout.Id);
+            legacyPayout.TotalAmount = 150m;
+            await _db.Context.SaveChangesAsync();
+
+            await service.AddItemAsync(payout.Id,
+                new AddPayoutItemRequest { Amount = 500m, Reason = "Demo payout" });
+
+            var listed = Assert.Single(await service.ListAsync(payout.PeriodYear, payout.PeriodMonth, teacher.Id));
+            Assert.Equal(500m, listed.TotalAmount);
+            var adjusted = Assert.Single(listed.Items, i => i.Id == item.Id);
+            Assert.Equal(0m, adjusted.Amount);
+            Assert.Equal(150m, adjusted.OriginalAmount);
+            Assert.True(adjusted.Note!.Length <= PayoutItem.NoteMaxLength);
+
+            var summary = await service.GetMyEarningsSummaryAsync(teacher.UserId, payout.PeriodYear, payout.PeriodMonth);
+            Assert.Equal(500m, summary.TotalAmount);
+            Assert.Equal(0m, Assert.Single(summary.Batches).TotalEarned);
+            var addition = Assert.Single(summary.Adjustments);
+            Assert.Equal(PayoutItemType.Bonus, addition.Type);
+            Assert.Equal("Demo payout", addition.Note);
+            Assert.Equal(500m, addition.Amount);
         }
 
         [Fact]
@@ -11458,6 +11552,64 @@ namespace iucs.meettomanage.tests
             Assert.Equal(tomorrow.Id, await CreateSessionService().ResolveCurrentSessionIdAsync(tomorrow.Id));
         }
 
+        // ---- Back-to-back classes for one child (live, 17 Oct 2026, Lekshana): at 1:30 the parent
+        // kept pressing Join on the 12:30 class, so parent and the 1:30 teacher sat in two rooms ----
+
+        private async Task<(User Parent, ClassSession Earlier, ClassSession Now)> SeedBackToBackClassesAsync(bool secondIsOnNow = true)
+        {
+            var (_, _, earlier) = await SeedBatchWithSessionAsync(totalSessions: 1);
+            var (_, _, next) = await SeedBatchWithSessionAsync(totalSessions: 1);
+            var (parent, enrollment) = await SeedFolderParentEnrolledAsync(earlier.BatchId!.Value);
+            _db.Context.Add(new BatchEnrollment { BatchId = next.BatchId!.Value, ChildId = enrollment.ChildId, Status = EnrollmentStatus.Active });
+
+            earlier.ScheduledStartAtUtc = DateTime.UtcNow.AddMinutes(-60);
+            earlier.ScheduledEndAtUtc = DateTime.UtcNow.AddMinutes(-15);
+            earlier.Status = SessionStatus.Completed;
+            earlier.MeetingRoomId = "trn-earlier";
+            var start = secondIsOnNow ? DateTime.UtcNow.AddMinutes(-1) : DateTime.UtcNow.AddHours(3);
+            next.ScheduledStartAtUtc = start;
+            next.ScheduledEndAtUtc = start.AddMinutes(45);
+            next.MeetingRoomId = "trn-now";
+            _db.Context.UpdateRange(earlier, next);
+            await _db.Context.SaveChangesAsync();
+            TeacherIsInClassroom(earlier.Id, next.Id);
+            return (parent, earlier, next);
+        }
+
+        [Fact]
+        public async Task GetJitsiJoin_ParentJoiningAFinishedClass_WhileTheirChildHasAnotherOnNow_GetsTheOneOnNow()
+        {
+            var (parent, earlier, now) = await SeedBackToBackClassesAsync();
+
+            var join = await CreateSessionService().GetJitsiJoinAsync(earlier.Id, parent.Id);
+
+            Assert.Equal(now.Id, join.SessionId);
+            Assert.Equal("trn-now", join.Room);
+        }
+
+        [Fact]
+        public async Task GetJitsiJoin_ParentRejoiningAFinishedClass_WithNothingElseOnNow_StaysInIt()
+        {
+            // The deliberate "rejoin after the class ended" grace keeps working.
+            var (parent, earlier, _) = await SeedBackToBackClassesAsync(secondIsOnNow: false);
+
+            var join = await CreateSessionService().GetJitsiJoinAsync(earlier.Id, parent.Id);
+
+            Assert.Equal(earlier.Id, join.SessionId);
+            Assert.Equal("trn-earlier", join.Room);
+        }
+
+        [Fact]
+        public async Task GetJitsiJoin_ParentJoiningAClassStillRunning_IsNotRedirected()
+        {
+            var (parent, earlier, _) = await SeedBackToBackClassesAsync();
+            earlier.Status = SessionStatus.InProgress;   // ran over -- still going
+            _db.Context.Update(earlier);
+            await _db.Context.SaveChangesAsync();
+
+            Assert.Equal("trn-earlier", (await CreateSessionService().GetJitsiJoinAsync(earlier.Id, parent.Id)).Room);
+        }
+
         /// <summary>
         /// BUG-008. Reported again after BUG-007's DemoBooking-link fix above, this time for the
         /// far more common cause: a parent's (or teacher's) own portal tab was simply already
@@ -12131,6 +12283,27 @@ namespace iucs.meettomanage.tests
             var counts = await service.GetCountsAsync();
             Assert.True(counts.AwaitingReply >= 1);
             Assert.Contains(await service.ListForStaffAsync(null, "izaan"), t => t.Id == ticket.Id);
+        }
+
+        [Fact]
+        public async Task SupportTickets_CountsExcludeTicketsHiddenByDeletedParent()
+        {
+            var parent = await _db.SeedUserAsync($"st-{Guid.NewGuid():N}@test.com", "x", UserRole.Parent);
+            var service = CreateSupportTicketService();
+            await service.CreateAsync(parent.Id, new CreateSupportTicketRequest
+            {
+                Category = SupportTicketCategory.Other,
+                Subject = "Question from parent",
+                Message = "Please help",
+            });
+
+            parent.IsDeleted = true;
+            await _db.Context.SaveChangesAsync();
+
+            var counts = await service.GetCountsAsync();
+            Assert.Equal(0, counts.Open);
+            Assert.Equal(0, counts.AwaitingReply);
+            Assert.Empty(await service.ListForStaffAsync(null, null));
         }
 
         [Fact]

@@ -261,5 +261,15 @@ namespace iucs.meettomanage.application.Dto.Payouts
         public decimal TotalAmount { get; set; }
 
         public IReadOnlyList<TeacherBatchEarningsDto> Batches { get; set; } = [];
+
+        public IReadOnlyList<TeacherEarningsAdjustmentDto> Adjustments { get; set; } = [];
+    }
+
+    public class TeacherEarningsAdjustmentDto
+    {
+        public Guid Id { get; set; }
+        public PayoutItemType Type { get; set; }
+        public string? Note { get; set; }
+        public decimal Amount { get; set; }
     }
 }

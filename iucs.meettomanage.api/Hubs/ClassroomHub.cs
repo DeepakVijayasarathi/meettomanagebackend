@@ -43,6 +43,7 @@ namespace iucs.meettomanage.api.Hubs
         // Next/Previous clicks have gotten to, so JoinSession can land a mid-class joiner on the
         // right slide instead of always page 0.
         private static readonly ConcurrentDictionary<string, int> CurrentSlide = new();
+        private static readonly ConcurrentDictionary<string, string> CurrentTeacherActivity = new();
 
         // Whichever participant the teacher currently has spotlighted/pinned in their own
         // Jitsi view (null = nobody pinned) — see SetPinned's own doc comment for why this
@@ -264,6 +265,10 @@ namespace iucs.meettomanage.api.Hubs
             {
                 await Clients.Caller.SendAsync("Slide", pageIndex);
             }
+            if (CurrentTeacherActivity.TryGetValue(StateKey(sessionId), out var activity))
+            {
+                await Clients.Caller.SendAsync("TeacherActivity", activity);
+            }
 
             // Same idea again for whoever the teacher currently has pinned/spotlighted — a
             // student who joins after the teacher already pinned themselves (or anyone else)
@@ -375,6 +380,17 @@ namespace iucs.meettomanage.api.Hubs
 
             CurrentSlide[StateKey(sessionId)] = pageIndex;
             await Clients.OthersInGroup(Group(sessionId)).SendAsync("Slide", pageIndex);
+        }
+
+        public async Task SetTeacherActivity(string sessionId, string activity)
+        {
+            if (!IsTeacherInRoom(sessionId) || activity is not ("board" or "slides" or "quiz"))
+            {
+                return;
+            }
+
+            CurrentTeacherActivity[StateKey(sessionId)] = activity;
+            await Clients.OthersInGroup(Group(sessionId)).SendAsync("TeacherActivity", activity);
         }
 
         // ---- pin / spotlight sync ----
@@ -659,6 +675,7 @@ namespace iucs.meettomanage.api.Hubs
                     BoardAccessGrants.TryRemove(StateKey(sessionId), out _);
                     BoardHistory.TryRemove(StateKey(sessionId), out _);
                     CurrentSlide.TryRemove(StateKey(sessionId), out _);
+                    CurrentTeacherActivity.TryRemove(StateKey(sessionId), out _);
                     PinnedParticipant.TryRemove(StateKey(sessionId), out _);
                     foreach (var key in AnsweredQuestions.Keys.Where(k => k.StartsWith($"{StateKey(sessionId)}:", StringComparison.Ordinal)))
                     {

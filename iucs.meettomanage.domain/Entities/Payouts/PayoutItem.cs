@@ -12,6 +12,8 @@ namespace iucs.meettomanage.domain.Entities.Payouts
     /// </summary>
     public class PayoutItem : BaseEntity
     {
+        public const int NoteMaxLength = 500;
+
         public Guid PayoutId { get; set; }
 
         public Payout Payout { get; set; } = null!;
@@ -24,7 +26,7 @@ namespace iucs.meettomanage.domain.Entities.Payouts
 
         public decimal Amount { get; set; }
 
-        [MaxLength(500)]
+        [MaxLength(NoteMaxLength)]
         public string? Note { get; set; }
 
         /// <summary>

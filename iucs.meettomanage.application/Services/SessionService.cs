@@ -241,6 +241,7 @@ namespace iucs.meettomanage.application.Services
 
             await EnsureTeacherIsFreeAsync(
                 request.TeacherProfileId, request.ScheduledStartAtUtc, request.ScheduledEndAtUtc, cancellationToken);
+            await EnsureBatchSlotFreeAsync(request.BatchId, request.ScheduledStartAtUtc, null, cancellationToken);
 
             // Confirmed live via a client screen recording: a Demo scheduled from this generic
             // Sessions-page dialog (as opposed to Admission's dedicated Demo Booking flow, which
@@ -271,7 +272,16 @@ namespace iucs.meettomanage.application.Services
             };
             await _unitOfWork.Repository<ClassSession>().AddAsync(session, cancellationToken);
             await _auditLog.StageAsync(AuditAction.Create, nameof(ClassSession), session.Id.ToString(), cancellationToken: cancellationToken);
-            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            try
+            {
+                await _unitOfWork.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateException ex) when (ex.InnerException?.Message.Contains(
+                "ix_class_sessions_batch_id_scheduled_start_at_utc", StringComparison.Ordinal) == true)
+            {
+                // Backstop for EnsureBatchSlotFreeAsync's check-then-insert race.
+                throw new DomainValidationException("This batch already has a session at that date and time.");
+            }
 
             await SendBookingConfirmationAsync(session, cancellationToken);
 
@@ -340,6 +350,7 @@ namespace iucs.meettomanage.application.Services
             await EnsureTeacherIsFreeAsync(
                 newTeacherId, request.ScheduledStartAtUtc, request.ScheduledEndAtUtc,
                 cancellationToken, excludeSessionId: original.Id);
+            await EnsureBatchSlotFreeAsync(newBatchId, request.ScheduledStartAtUtc, original.Id, cancellationToken);
 
             if (!missedDemo)
             {
@@ -1565,10 +1576,31 @@ namespace iucs.meettomanage.application.Services
             await _unitOfWork.SaveChangesAsync(cancellationToken);
         }
 
-        public async Task<IReadOnlyList<ClassSessionDto>> GenerateScheduleAsync(
+        public async Task<GenerateSchedulePreviewDto> PreviewGenerateScheduleAsync(
             Guid batchId,
             GenerateScheduleRequest request,
             CancellationToken cancellationToken = default)
+        {
+            var plan = await PlanScheduleAsync(batchId, request, cancellationToken);
+            return new GenerateSchedulePreviewDto
+            {
+                ToCreate = plan.Starts,
+                SkippedExisting = plan.Skipped,
+            };
+        }
+
+        private sealed record SchedulePlan(
+            Batch Batch,
+            int DurationMinutes,
+            List<DateTime> Starts,
+            List<SkippedSessionSlotDto> Skipped);
+
+        /// <summary>Works out which sessions a generate would create and which pattern slots
+        /// it would leave alone because the batch already has a session there. Writes nothing.</summary>
+        private async Task<SchedulePlan> PlanScheduleAsync(
+            Guid batchId,
+            GenerateScheduleRequest request,
+            CancellationToken cancellationToken)
         {
             var batch = await _unitOfWork.Repository<Batch>().GetByIdAsync(batchId, cancellationToken)
                 ?? throw new NotFoundException(nameof(Batch), batchId);
@@ -1612,11 +1644,68 @@ namespace iucs.meettomanage.application.Services
             // there was previously no way to generate only the sessions actually still owed.
             var targetSessionCount = request.SessionCount ?? course.TotalSessions;
 
-            var starts = PlaceSessionStartTimes(request.StartDate, timeByDay, targetSessionCount, holidays);
+            // Live, 26 Oct 2026 (Mokshit Jain, Preet ma'am): one Friday of a 12-class block fell
+            // inside the teacher's approved 12-15 Nov leave, and EnsureTeacherIsFreeAsync below
+            // refused the WHOLE schedule ("teacher is on approved leave"), so the paid classes
+            // could not be booked at all. A class that would land in an approved (date-range)
+            // leave is now skipped like a holiday and the block runs on past it, so the child
+            // still gets every class. Class-wise leaves cover existing classes, not new ones.
+            var leaveWindows = await _unitOfWork.Repository<LeaveRequest>().Query()
+                .Where(l => l.TeacherProfileId == batch.TeacherProfileId
+                    && l.Status == LeaveStatus.Approved
+                    && !l.IsClassWise
+                    && l.EndAtUtc > now)
+                .Select(l => new { l.StartAtUtc, l.EndAtUtc })
+                .ToListAsync(cancellationToken);
+            bool InLeave(DateTime startUtc) =>
+                leaveWindows.Any(l => l.StartAtUtc < startUtc.AddMinutes(durationMinutes) && l.EndAtUtc > startUtc);
+
+            // Live, 3 Nov 2026 (Jashwika Sree, Phonics L2/3, Mon/Wed/Fri): extending a finished
+            // 12-class block failed because a non-cancelled session (a Rescheduled/Completed/
+            // NoShow row — not "upcoming", so the check above doesn't see it) already sat on one
+            // of the new slots. The unique (batch, start) index then rejected the whole insert.
+            // Those slots are already covered, so place the new sessions around them, same as
+            // UpdateFutureScheduleAsync does.
+            var startDateUtc = request.StartDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+            var occupiedRows = await sessionRepository.Query()
+                .Where(s => s.BatchId == batchId
+                    && s.Status != SessionStatus.Cancelled
+                    && s.ScheduledStartAtUtc >= startDateUtc)
+                .Select(s => new { s.ScheduledStartAtUtc, s.Status })
+                .ToListAsync(cancellationToken);
+            var occupiedStarts = occupiedRows.Select(o => o.ScheduledStartAtUtc).ToHashSet();
+
+            var starts = PlaceSessionStartTimes(request.StartDate, timeByDay, targetSessionCount,
+                holidays, occupiedStarts, inLeave: InLeave);
             if (starts.Count < targetSessionCount)
             {
                 throw new DomainValidationException("Could not place all sessions within two years; check the selected weekdays.");
             }
+
+            // Pattern slots up to the last new session that were left alone because the batch
+            // already has a session there — shown to the admin to confirm before anything is created.
+            var lastStart = starts.Count == 0 ? DateTime.MinValue : starts.Max();
+            var holidayZone = TimeZoneInfo.FindSystemTimeZoneById(DateTimeDisplay.DefaultTimeZoneId);
+            var skipped = occupiedRows
+                .Where(o => o.ScheduledStartAtUtc <= lastStart
+                    && timeByDay.TryGetValue(o.ScheduledStartAtUtc.DayOfWeek, out var t)
+                    && TimeOnly.FromDateTime(o.ScheduledStartAtUtc) == t
+                    && !holidays.Contains(DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(o.ScheduledStartAtUtc, holidayZone)))
+                    && !InLeave(o.ScheduledStartAtUtc))
+                .OrderBy(o => o.ScheduledStartAtUtc)
+                .Select(o => new SkippedSessionSlotDto { StartAtUtc = o.ScheduledStartAtUtc, Status = o.Status.ToString() })
+                .ToList();
+
+            return new SchedulePlan(batch, durationMinutes, starts, skipped);
+        }
+
+        public async Task<IReadOnlyList<ClassSessionDto>> GenerateScheduleAsync(
+            Guid batchId,
+            GenerateScheduleRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            var (batch, durationMinutes, starts, _) = await PlanScheduleAsync(batchId, request, cancellationToken);
+            var sessionRepository = _unitOfWork.Repository<ClassSession>();
 
             DateOnly? lastDate = null;
             foreach (var startUtc in starts)
@@ -1674,17 +1763,24 @@ namespace iucs.meettomanage.application.Services
             IReadOnlyDictionary<DayOfWeek, TimeOnly> timeByDay,
             int targetCount,
             IReadOnlySet<DateOnly> holidays,
-            IReadOnlySet<DateTime>? occupiedStarts = null)
+            IReadOnlySet<DateTime>? occupiedStarts = null,
+            DateTime? earliestStartUtc = null,
+            Func<DateTime, bool>? inLeave = null)
         {
             var result = new List<DateTime>();
             var date = startDate;
             var safetyLimit = startDate.AddYears(2);
+            var holidayZone = TimeZoneInfo.FindSystemTimeZoneById(DateTimeDisplay.DefaultTimeZoneId);
             while (result.Count < targetCount && date < safetyLimit)
             {
-                if (timeByDay.TryGetValue(date.DayOfWeek, out var timeForDay) && !holidays.Contains(date))
+                if (timeByDay.TryGetValue(date.DayOfWeek, out var timeForDay))
                 {
                     var start = date.ToDateTime(timeForDay, DateTimeKind.Utc);
-                    if (occupiedStarts is null || !occupiedStarts.Contains(start))
+                    var localDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(start, holidayZone));
+                    if ((!earliestStartUtc.HasValue || start >= earliestStartUtc.Value)
+                        && !holidays.Contains(localDate)
+                        && (occupiedStarts is null || !occupiedStarts.Contains(start))
+                        && inLeave?.Invoke(start) != true)
                     {
                         result.Add(start);
                     }
@@ -1822,7 +1918,7 @@ namespace iucs.meettomanage.application.Services
                         .Select(s => s.ScheduledStartAtUtc)
                         .ToListAsync(cancellationToken))
                     .ToHashSet();
-                var newStarts = PlaceSessionStartTimes(today, timeByDay, targetCount, holidays, occupiedStarts);
+                var newStarts = PlaceSessionStartTimes(today, timeByDay, targetCount, holidays, occupiedStarts, now);
                 if (newStarts.Count < targetCount)
                 {
                     throw new DomainValidationException("Could not place all remaining sessions within two years; check the selected weekdays.");
@@ -2045,6 +2141,34 @@ namespace iucs.meettomanage.application.Services
             if (onLeave)
             {
                 throw new DomainValidationException("The teacher is on approved leave during this slot.");
+            }
+        }
+
+        /// <summary>
+        /// The unique (batch, start) index covers every non-cancelled session, so booking a slot a
+        /// batch already has a session on (e.g. a completed or rescheduled one) used to surface as
+        /// a bare 500 ("Something went wrong on our side"). Fails with the actual reason instead.
+        /// </summary>
+        private async Task EnsureBatchSlotFreeAsync(
+            Guid? batchId, DateTime startUtc, Guid? excludeSessionId, CancellationToken cancellationToken)
+        {
+            if (batchId is null)
+            {
+                return;
+            }
+
+            var existing = await _unitOfWork.Repository<ClassSession>().Query()
+                .Where(s => s.BatchId == batchId
+                    && s.Id != excludeSessionId
+                    && s.Status != SessionStatus.Cancelled
+                    && s.ScheduledStartAtUtc == startUtc)
+                .Select(s => new { s.Status })
+                .FirstOrDefaultAsync(cancellationToken);
+            if (existing is not null)
+            {
+                throw new DomainValidationException(
+                    $"This batch already has a {existing.Status} session at {DateTimeDisplay.ToLocal(startUtc)}. " +
+                    "Pick a different time, or cancel that session first.");
             }
         }
 
@@ -2291,6 +2415,51 @@ namespace iucs.meettomanage.application.Services
             return onNow ?? sessionId;
         }
 
+        /// <summary>
+        /// Confirmed live (17 Oct 2026, Lekshana): two classes back to back for one child, in two
+        /// different batches. Join stays open for hours after a class ends, so at 1:30 the parent
+        /// kept pressing Join on the 12:30 class -- its own room -- while the 1:30 teacher waited in
+        /// the 1:30 room; neither could see the other. When a parent joins a class that is already
+        /// over and one of their children (enrolled in that class's batch) has another class on
+        /// right now, that is the class they meant. Returns null when there is nothing to redirect.
+        /// </summary>
+        private async Task<ClassSession?> FindChildsClassOnNowAsync(ClassSession asked, Guid parentUserId, CancellationToken cancellationToken)
+        {
+            var now = DateTime.UtcNow;
+            var isOver = asked.Status == SessionStatus.Completed
+                || (asked.Status != SessionStatus.InProgress && now > asked.ScheduledEndAtUtc);
+            if (!isOver || asked.BatchId is not Guid batchId)
+            {
+                return null;
+            }
+
+            var childIds = await _unitOfWork.Repository<BatchEnrollment>().Query()
+                .Where(e => e.BatchId == batchId && e.Status == EnrollmentStatus.Active)
+                .Join(_unitOfWork.Repository<Child>().Query(), e => e.ChildId, c => c.Id, (e, c) => c)
+                .Join(_unitOfWork.Repository<ParentProfile>().Query(), c => c.ParentProfileId, p => p.Id, (c, p) => new { c.Id, p.UserId })
+                .Where(x => x.UserId == parentUserId)
+                .Select(x => x.Id)
+                .ToListAsync(cancellationToken);
+            if (childIds.Count == 0)
+            {
+                return null;
+            }
+
+            var theirBatchIds = _unitOfWork.Repository<BatchEnrollment>().Query()
+                .Where(e => childIds.Contains(e.ChildId) && e.Status == EnrollmentStatus.Active)
+                .Select(e => e.BatchId);
+            var opensBy = now + OpenNowLeadIn;
+            return await _unitOfWork.Repository<ClassSession>().Query()
+                .Where(s => s.Id != asked.Id
+                    && s.BatchId != null && theirBatchIds.Contains(s.BatchId.Value)
+                    && (s.Status == SessionStatus.Scheduled || s.Status == SessionStatus.CarriedForward || s.Status == SessionStatus.InProgress)
+                    && !string.IsNullOrEmpty(s.MeetingRoomId)
+                    && s.ScheduledStartAtUtc <= opensBy
+                    && s.ScheduledEndAtUtc >= now)
+                .OrderBy(s => s.ScheduledStartAtUtc)
+                .FirstOrDefaultAsync(cancellationToken);
+        }
+
         public async Task<JitsiJoinDto> GetJitsiJoinAsync(Guid sessionId, Guid userId, CancellationToken cancellationToken = default)
         {
             // Confirmed live: a teacher and a student, each joining from their own portal after
@@ -2320,6 +2489,12 @@ namespace iucs.meettomanage.application.Services
             if (!await IsSessionParticipantAsync(session, userId, cancellationToken))
             {
                 throw new ForbiddenException("You do not have access to this session.");
+            }
+
+            if (user.Role == UserRole.Parent
+                && await FindChildsClassOnNowAsync(session, userId, cancellationToken) is ClassSession onNow)
+            {
+                session = onNow;
             }
 
             // Mirrors the frontend's own join-window rule (parent/utils.ts isJoinable: 10

@@ -14,6 +14,8 @@ using iucs.meettomanage.domain.Enums;
 using iucs.meettomanage.domain.Repository;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using System.Globalization;
+using System.Text.RegularExpressions;
 
 namespace iucs.meettomanage.application.Services
 {
@@ -128,7 +130,8 @@ namespace iucs.meettomanage.application.Services
             Guid? teacherProfileId,
             CancellationToken cancellationToken = default)
         {
-            await RepriceZeroBatchEarningsAsync(teacherProfileId, cancellationToken);
+            await _unitOfWork.ExecuteInSerializableTransactionAsync(
+                ct => RepriceZeroBatchEarningsAsync(teacherProfileId, year, month, ct), cancellationToken);
 
             IQueryable<Payout> query = BaseQuery();
 
@@ -175,7 +178,8 @@ namespace iucs.meettomanage.application.Services
             var periodYear = year ?? now.Year;
             var periodMonth = month ?? now.Month;
 
-            await RepriceZeroBatchEarningsAsync(teacher.Id, cancellationToken);
+            await _unitOfWork.ExecuteInSerializableTransactionAsync(
+                ct => RepriceZeroBatchEarningsAsync(teacher.Id, periodYear, periodMonth, ct), cancellationToken);
 
             var payout = await BaseQuery().FirstOrDefaultAsync(
                 p => p.TeacherProfileId == teacher.Id && p.PeriodYear == periodYear && p.PeriodMonth == periodMonth,
@@ -214,6 +218,17 @@ namespace iucs.meettomanage.application.Services
                 Status = payout.Status,
                 TotalAmount = payout.TotalAmount,
                 Batches = batches,
+                Adjustments = payout.Items
+                    .Where(i => i.Type != PayoutItemType.SessionEarning)
+                    .OrderBy(i => i.CreatedAtUtc)
+                    .Select(i => new TeacherEarningsAdjustmentDto
+                    {
+                        Id = i.Id,
+                        Type = i.Type,
+                        Note = i.Note,
+                        Amount = i.Amount,
+                    })
+                    .ToList(),
             };
         }
 
@@ -479,7 +494,15 @@ namespace iucs.meettomanage.application.Services
             }).ToList();
         }
 
-        public async Task<PayoutApprovalDto> DecideApprovalAsync(
+        public Task<PayoutApprovalDto> DecideApprovalAsync(
+            Guid payoutItemId,
+            Guid reviewerUserId,
+            DecidePayoutApprovalRequest request,
+            CancellationToken cancellationToken = default) =>
+            _unitOfWork.ExecuteInSerializableTransactionAsync(
+                ct => DecideApprovalCoreAsync(payoutItemId, reviewerUserId, request, ct), cancellationToken);
+
+        private async Task<PayoutApprovalDto> DecideApprovalCoreAsync(
             Guid payoutItemId,
             Guid reviewerUserId,
             DecidePayoutApprovalRequest request,
@@ -537,7 +560,7 @@ namespace iucs.meettomanage.application.Services
                 _ => "Not approved for payout",
             };
             var decisionNote = string.IsNullOrWhiteSpace(request.Note) ? label : $"{label}: {request.Note.Trim()}";
-            item.Note = string.IsNullOrEmpty(item.Note) ? decisionNote : $"{item.Note} ({decisionNote})";
+            item.Note = AppendPayoutItemNote(item.Note, decisionNote);
             item.AmountBeforeReview = fullAmount;
             item.Payout.TotalAmount += newAmount - item.Amount;
             item.Amount = newAmount;
@@ -679,7 +702,15 @@ namespace iucs.meettomanage.application.Services
             }).ToList();
         }
 
-        public async Task<PayoutDto> AdjustItemAsync(
+        public Task<PayoutDto> AdjustItemAsync(
+            Guid payoutId,
+            Guid itemId,
+            AdjustPayoutItemRequest request,
+            CancellationToken cancellationToken = default) =>
+            _unitOfWork.ExecuteInSerializableTransactionAsync(
+                ct => AdjustItemCoreAsync(payoutId, itemId, request, ct), cancellationToken);
+
+        private async Task<PayoutDto> AdjustItemCoreAsync(
             Guid payoutId,
             Guid itemId,
             AdjustPayoutItemRequest request,
@@ -706,7 +737,7 @@ namespace iucs.meettomanage.application.Services
             // Kept so the statement can always show what the line was first calculated at.
             item.AmountBeforeReview ??= item.Amount;
             var adjustmentNote = $"Adjusted from {item.Amount:0.00} to {request.NewAmount:0.00}: {reason}";
-            item.Note = string.IsNullOrEmpty(item.Note) ? adjustmentNote : $"{item.Note} ({adjustmentNote})";
+            item.Note = AppendPayoutItemNote(item.Note, adjustmentNote);
             // Adjusting a flagged item from the payout statement is the same decision as
             // making it on Payout Approvals — record it so it shows there as decided.
             if (item.RequiresReview)
@@ -732,7 +763,14 @@ namespace iucs.meettomanage.application.Services
             return (await BaseQuery().FirstAsync(p => p.Id == payoutId, cancellationToken)).ToDto();
         }
 
-        public async Task<PayoutDto> AddItemAsync(
+        public Task<PayoutDto> AddItemAsync(
+            Guid payoutId,
+            AddPayoutItemRequest request,
+            CancellationToken cancellationToken = default) =>
+            _unitOfWork.ExecuteInSerializableTransactionAsync(
+                ct => AddItemCoreAsync(payoutId, request, ct), cancellationToken);
+
+        private async Task<PayoutDto> AddItemCoreAsync(
             Guid payoutId,
             AddPayoutItemRequest request,
             CancellationToken cancellationToken = default)
@@ -840,6 +878,24 @@ namespace iucs.meettomanage.application.Services
             var when = DateTimeDisplay.ToLocal(session.ScheduledStartAtUtc, null);
             var description = session.Batch is { } batch ? $"{kind}, {when} ({batch.Name})" : $"{kind}, {when}";
             return description.Length > 300 ? description[..300] : description;
+        }
+
+        private static string AppendPayoutItemNote(string? existing, string addition)
+        {
+            var combined = string.IsNullOrEmpty(existing) ? addition : $"{existing} ({addition})";
+            if (combined.Length <= PayoutItem.NoteMaxLength)
+            {
+                return combined;
+            }
+
+            // The structured review fields and PayoutChange retain the full decision/reason.
+            // Prefer the newest information in the statement note when both cannot fit.
+            var length = Math.Min(addition.Length, PayoutItem.NoteMaxLength);
+            if (length > 0 && char.IsHighSurrogate(addition[length - 1]))
+            {
+                length--;
+            }
+            return addition[..length];
         }
 
         public async Task<PayoutDto> FinalizeAsync(Guid payoutId, CancellationToken cancellationToken = default)
@@ -1016,32 +1072,72 @@ namespace iucs.meettomanage.application.Services
         /// payouts and only untouched SessionEarning items at exactly 0 (a reviewer's decision, or a
         /// finalized/paid payout, is never overridden); idempotent, so safe to run on every read.
         /// </summary>
-        private async Task RepriceZeroBatchEarningsAsync(Guid? teacherProfileId, CancellationToken cancellationToken)
+        private async Task<bool> RepriceZeroBatchEarningsAsync(
+            Guid? teacherProfileId, int? year, int? month, CancellationToken cancellationToken)
         {
+            // Repair rows damaged by the old repricer before AmountBeforeReview was used as the
+            // durable manual-edit marker. The note is the only surviving audit evidence on those
+            // rows: it records a latest manual adjustment to zero followed by an automatic
+            // re-price. Never infer from a generic zero or from an older adjustment in the note.
+            var legacyRepricedItems = await _unitOfWork.Repository<PayoutItem>().TrackedQuery()
+                .Include(i => i.Payout)
+                .Where(i => i.Type == PayoutItemType.SessionEarning
+                    && i.Amount != 0m
+                    && i.AmountBeforeReview == null
+                    && i.ReviewDecision == null
+                    && i.Payout.Status == PayoutStatus.Pending
+                    && (teacherProfileId == null || i.Payout.TeacherProfileId == teacherProfileId)
+                    && (year == null || i.Payout.PeriodYear == year)
+                    && (month == null || i.Payout.PeriodMonth == month)
+                    && i.Note != null
+                    && i.Note.Contains("Adjusted from")
+                    && i.Note.Contains("re-priced at"))
+                .ToListAsync(cancellationToken);
+
+            var changed = false;
+            foreach (var item in legacyRepricedItems)
+            {
+                if (LatestManualAmountFromNote(item.Note!) != 0m)
+                {
+                    continue;
+                }
+
+                var overwrittenAmount = item.Amount;
+                item.AmountBeforeReview = overwrittenAmount;
+                item.Amount = 0m;
+                item.Payout.TotalAmount -= overwrittenAmount;
+                changed = true;
+            }
+
             var items = await _unitOfWork.Repository<PayoutItem>().TrackedQuery()
                 .Include(i => i.Payout)
                 .Include(i => i.ClassSession).ThenInclude(cs => cs!.Batch)
                 .Where(i => i.Type == PayoutItemType.SessionEarning
                     && i.Amount == 0m
+                    // Manual edits record the original amount even when no approval was required.
+                    && i.AmountBeforeReview == null
                     && i.ReviewDecision == null
                     && i.Payout.Status == PayoutStatus.Pending
                     && (teacherProfileId == null || i.Payout.TeacherProfileId == teacherProfileId)
+                    && (year == null || i.Payout.PeriodYear == year)
+                    && (month == null || i.Payout.PeriodMonth == month)
                     && i.ClassSession != null)
                 .ToListAsync(cancellationToken);
 
-            if (items.Count == 0)
+            if (items.Count == 0 && !changed)
             {
-                return;
+                return false;
             }
 
             // Per-minute rate cards, for zero items whose batch has no flat payout: the same
             // "teacher's own rate wins, else the centre default, effective on the session date"
             // lookup AccrueForSessionAsync uses.
-            var rates = await _unitOfWork.Repository<PayoutRate>().Query()
-                .Where(r => r.IsActive)
-                .ToListAsync(cancellationToken);
+            var rates = items.Count == 0
+                ? new List<PayoutRate>()
+                : await _unitOfWork.Repository<PayoutRate>().Query()
+                    .Where(r => r.IsActive)
+                    .ToListAsync(cancellationToken);
 
-            var changed = false;
             foreach (var item in items)
             {
                 var session = item.ClassSession!;
@@ -1073,9 +1169,13 @@ namespace iucs.meettomanage.application.Services
                 }
 
                 item.Amount = newAmount;
-                item.Note = string.IsNullOrEmpty(item.Note)
+                var note = string.IsNullOrEmpty(item.Note)
                     ? $"Re-priced at {source}, set after this class was completed."
                     : $"{item.Note} (re-priced at {source}, set after this class was completed)";
+                if (note.Length <= PayoutItem.NoteMaxLength)
+                {
+                    item.Note = note;
+                }
                 item.Payout.TotalAmount += newAmount;
                 changed = true;
             }
@@ -1084,6 +1184,27 @@ namespace iucs.meettomanage.application.Services
             {
                 await _unitOfWork.SaveChangesAsync(cancellationToken);
             }
+            return changed;
+        }
+
+        private static decimal? LatestManualAmountFromNote(string note)
+        {
+            var matches = Regex.Matches(
+                note,
+                @"Adjusted from\s+-?\d+(?:\.\d+)?\s+to\s+(-?\d+(?:\.\d+)?)",
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            if (matches.Count == 0)
+            {
+                return null;
+            }
+
+            return decimal.TryParse(
+                matches[^1].Groups[1].Value,
+                NumberStyles.Number,
+                CultureInfo.InvariantCulture,
+                out var amount)
+                ? amount
+                : null;
         }
 
         private IQueryable<Payout> BaseQuery()
