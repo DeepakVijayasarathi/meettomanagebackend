@@ -158,6 +158,14 @@ public static class SaasModelConfiguration
             e.HasIndex(x => x.Key).IsUnique();
         });
 
+        modelBuilder.Entity<LearningGame>(e =>
+        {
+            e.ToTable("learning_game");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => x.Slug).IsUnique();
+            e.HasIndex(x => new { x.IsActive, x.SortOrder });
+        });
+
         modelBuilder.Entity<PlatformEmailTemplate>(e =>
         {
             e.ToTable("platform_email_template");
