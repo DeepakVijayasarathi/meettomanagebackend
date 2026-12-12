@@ -7730,6 +7730,11 @@ namespace iucs.meettomanage.tests
             Assert.Equal(StoreInquiryStatus.Contacted, updated.Status);
 
             Assert.Empty(await service.ListInquiriesAsync(StoreInquiryStatus.New));
+
+            // An out-of-range enum (JSON allows raw ints) must be rejected, not persisted.
+            await Assert.ThrowsAsync<DomainValidationException>(() => service.UpdateInquiryStatusAsync(
+                inquiry.Id, new UpdateStoreInquiryStatusRequest { Status = (StoreInquiryStatus)99 }));
+            Assert.Equal(StoreInquiryStatus.Contacted, (await service.ListInquiriesAsync(null)).Single().Status);
         }
 
         [Fact]

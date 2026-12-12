@@ -560,6 +560,18 @@ builder.Services.AddRateLimiter(options =>
                 Window = TimeSpan.FromMinutes(10),
                 QueueLimit = 0,
             }));
+    // Read-only slot lookup behind the public demo form. A visitor legitimately re-queries as
+    // they flip through dates, so it must NOT share the strict 5/10min "store-inquiry" bucket
+    // with the booking/inquiry POSTs -- otherwise browsing a few days locks them out of booking.
+    options.AddPolicy("store-availability", httpContext =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 60,
+                Window = TimeSpan.FromMinutes(10),
+                QueueLimit = 0,
+            }));
     // Self-service PIN reset (forgot-pin/reset-pin): anonymous and email-enumeration-adjacent
     // like "login", so it gets the same brute-force-defense shape rather than the looser
     // "store-inquiry" one.

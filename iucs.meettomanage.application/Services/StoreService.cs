@@ -198,6 +198,13 @@ namespace iucs.meettomanage.application.Services
             UpdateStoreInquiryStatusRequest request,
             CancellationToken cancellationToken = default)
         {
+            // JSON enum binding accepts raw integers, so an out-of-range value (e.g. 99) would
+            // otherwise be persisted and then break the inquiry queue's status filter/labels.
+            if (!Enum.IsDefined(request.Status))
+            {
+                throw new DomainValidationException("Unknown inquiry status.");
+            }
+
             // Load tracked (Query()/BaseQuery is AsNoTracking; mutating that never persists).
             var inquiry = await _unitOfWork.Repository<StoreInquiry>().FirstOrDefaultAsync(i => i.Id == id, cancellationToken)
                 ?? throw new NotFoundException(nameof(StoreInquiry), id);

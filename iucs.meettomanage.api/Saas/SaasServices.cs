@@ -21,6 +21,7 @@ public static class SaasServices
             ? ActivatorUtilities.CreateInstance<RazorpayPlatformGateway>(sp)
             : new ManualPlatformGateway());
         services.AddSingleton<PlatformAuditWriter>();
+        services.AddSingleton<TestRunStore>();
         services.AddSingleton<SaasUsageService>();
         services.AddSingleton<AiTokenMeter>();
         services.AddSingleton<SaasReminderService>();

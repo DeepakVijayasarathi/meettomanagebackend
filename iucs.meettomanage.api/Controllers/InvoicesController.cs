@@ -72,6 +72,16 @@ namespace iucs.meettomanage.api.Controllers
             return Ok(await _billingService.RecordPaymentAsync(id, request, cancellationToken));
         }
 
+        [HttpPut("{id:guid}/recovery")]
+        [HasPermission(PermissionModule.BillingFinance, PermissionAction.Edit)]
+        public async Task<ActionResult<InvoiceDto>> UpdateRecovery(
+            Guid id,
+            UpdateInvoiceRecoveryRequest request,
+            CancellationToken cancellationToken)
+        {
+            return Ok(await _billingService.UpdateInvoiceRecoveryAsync(id, request, cancellationToken));
+        }
+
         /// <summary>Successful payments on this invoice — what a refund can be requested against.</summary>
         [HttpGet("{id:guid}/transactions")]
         [HasPermission(PermissionModule.BillingFinance, PermissionAction.View)]

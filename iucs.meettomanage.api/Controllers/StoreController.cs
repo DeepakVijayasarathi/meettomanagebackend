@@ -63,7 +63,7 @@ namespace iucs.meettomanage.api.Controllers
         /// <summary>Which 30-minute slots on a given day still have a teacher free — lets the
         /// booking form offer real openings instead of the visitor guessing a time.</summary>
         [HttpGet("demo-availability")]
-        [EnableRateLimiting("store-inquiry")]
+        [EnableRateLimiting("store-availability")]
         public async Task<ActionResult<IReadOnlyList<AvailableDemoSlotDto>>> DemoAvailability(
             [FromQuery] DateOnly date,
             [FromQuery] Guid? departmentId,

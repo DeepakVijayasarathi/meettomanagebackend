@@ -1873,6 +1873,24 @@ namespace iucs.meettomanage.domain.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("paid_at_utc");
 
+                    b.Property<DateTime?>("LastRecoveryContactAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_recovery_contact_at_utc");
+
+                    b.Property<DateOnly?>("PromiseToPayOn")
+                        .HasColumnType("date")
+                        .HasColumnName("promise_to_pay_on");
+
+                    b.Property<decimal?>("PromisedAmount")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("promised_amount");
+
+                    b.Property<string>("RecoveryNotes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("recovery_notes");
+
                     b.Property<Guid>("ParentProfileId")
                         .HasColumnType("uuid")
                         .HasColumnName("parent_profile_id");

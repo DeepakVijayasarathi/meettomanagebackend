@@ -806,6 +806,39 @@ namespace iucs.meettomanage.application.Services
             return invoice.ToDto();
         }
 
+        public async Task<InvoiceDto> UpdateInvoiceRecoveryAsync(
+            Guid invoiceId,
+            UpdateInvoiceRecoveryRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            var invoice = await WithDtoIncludes(_unitOfWork.Repository<Invoice>().Query())
+                .FirstOrDefaultAsync(i => i.Id == invoiceId, cancellationToken)
+                ?? throw new NotFoundException(nameof(Invoice), invoiceId);
+
+            if (invoice.Status is InvoiceStatus.Paid or InvoiceStatus.Cancelled)
+            {
+                throw new ConflictException("Recovery details can only be changed for an open invoice.");
+            }
+
+            var balance = Math.Max(0m, invoice.Amount - invoice.AmountPaid);
+            if (request.PromisedAmount is { } promisedAmount && promisedAmount > balance)
+            {
+                throw new DomainValidationException($"Promised amount cannot exceed the outstanding balance of {balance:0.00} {invoice.Currency}.");
+            }
+
+            invoice.PromiseToPayOn = request.PromiseToPayOn;
+            invoice.PromisedAmount = request.PromiseToPayOn.HasValue ? request.PromisedAmount : null;
+            invoice.RecoveryNotes = string.IsNullOrWhiteSpace(request.Notes) ? null : request.Notes.Trim();
+            if (request.Contacted)
+            {
+                invoice.LastRecoveryContactAtUtc = DateTime.UtcNow;
+            }
+
+            _unitOfWork.Repository<Invoice>().Update(invoice);
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            return invoice.ToDto();
+        }
+
         /// <summary>Shared by manual recording and webhook settlement: balance, status and suspension auto-lift.</summary>
         private async Task ApplyPaymentToInvoiceAsync(Invoice invoice, decimal amount, CancellationToken cancellationToken)
         {

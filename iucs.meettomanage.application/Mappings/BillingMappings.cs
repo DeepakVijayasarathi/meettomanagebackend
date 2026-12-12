@@ -41,6 +41,7 @@ namespace iucs.meettomanage.application.Mappings
                 CourseName = invoice.Course?.Name ?? invoice.Subscription?.PackagePlan?.Course?.Name,
                 ParentName = invoice.ParentProfile?.User is null ? null : $"{invoice.ParentProfile.User.FirstName} {invoice.ParentProfile.User.LastName}".Trim(),
                 ParentEmail = invoice.ParentProfile?.User?.Email,
+                ParentPhone = invoice.ParentProfile?.User?.Phone,
                 DepartmentId = invoice.DepartmentId,
                 DepartmentName = invoice.Department?.Name ?? string.Empty,
                 Amount = invoice.Amount,
@@ -52,6 +53,10 @@ namespace iucs.meettomanage.application.Mappings
                 DueDate = invoice.DueDate,
                 IssuedAtUtc = invoice.IssuedAtUtc,
                 PaidAtUtc = invoice.PaidAtUtc,
+                PromiseToPayOn = invoice.PromiseToPayOn,
+                PromisedAmount = invoice.PromisedAmount,
+                RecoveryNotes = invoice.RecoveryNotes,
+                LastRecoveryContactAtUtc = invoice.LastRecoveryContactAtUtc,
             };
         }
 

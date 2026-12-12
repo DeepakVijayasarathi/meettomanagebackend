@@ -76,6 +76,8 @@ namespace iucs.meettomanage.application.Dto.Billing
 
         public string? ParentEmail { get; set; }
 
+        public string? ParentPhone { get; set; }
+
         public Guid DepartmentId { get; set; }
 
         public string DepartmentName { get; set; } = null!;
@@ -98,6 +100,28 @@ namespace iucs.meettomanage.application.Dto.Billing
         public DateTime IssuedAtUtc { get; set; }
 
         public DateTime? PaidAtUtc { get; set; }
+
+        public DateOnly? PromiseToPayOn { get; set; }
+
+        public decimal? PromisedAmount { get; set; }
+
+        public string? RecoveryNotes { get; set; }
+
+        public DateTime? LastRecoveryContactAtUtc { get; set; }
+    }
+
+    public class UpdateInvoiceRecoveryRequest
+    {
+        public DateOnly? PromiseToPayOn { get; set; }
+
+        [Range(0.01, 9_999_999)]
+        public decimal? PromisedAmount { get; set; }
+
+        [MaxLength(1000)]
+        public string? Notes { get; set; }
+
+        /// <summary>Set when this update records an actual parent contact.</summary>
+        public bool Contacted { get; set; }
     }
 
     /// <summary>

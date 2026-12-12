@@ -76,6 +76,9 @@ namespace iucs.meettomanage.application.Services
         /// </summary>
         Task<InvoiceDto> RecordPaymentAsync(Guid invoiceId, RecordPaymentRequest request, CancellationToken cancellationToken = default);
 
+        /// <summary>Updates the collection promise and staff follow-up context for an open invoice.</summary>
+        Task<InvoiceDto> UpdateInvoiceRecoveryAsync(Guid invoiceId, UpdateInvoiceRecoveryRequest request, CancellationToken cancellationToken = default);
+
         /// <summary>
         /// Creates a shareable Pay Now link for an open invoice via the gateway,
         /// routed through the invoice's department payment account.

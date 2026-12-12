@@ -75,6 +75,20 @@ namespace iucs.meettomanage.domain.Entities.Billing
 
         public DateTime? PaidAtUtc { get; set; }
 
+        /// <summary>Parent's latest commitment to clear the remaining balance.</summary>
+        public DateOnly? PromiseToPayOn { get; set; }
+
+        /// <summary>Optional amount covered by the latest promise; null means the full balance.</summary>
+        [Precision(12, 2)]
+        public decimal? PromisedAmount { get; set; }
+
+        /// <summary>Internal collection context for the next staff member handling the invoice.</summary>
+        [MaxLength(1000)]
+        public string? RecoveryNotes { get; set; }
+
+        /// <summary>Last staff-recorded WhatsApp, SMS, email or call follow-up.</summary>
+        public DateTime? LastRecoveryContactAtUtc { get; set; }
+
         /// <summary>
         /// True only for invoices BillingBackgroundService generated for a subscription's
         /// recurring cycle. Not settable through CreateInvoiceRequest/POST /api/invoices —
