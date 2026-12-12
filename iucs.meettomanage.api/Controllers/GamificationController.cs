@@ -33,6 +33,27 @@ namespace iucs.meettomanage.api.Controllers
             return Ok(await _gamificationService.GrantAsync(callerUserId, request, cancellationToken));
         }
 
+        /// <summary>A parent reports a finished Learning Game for their own child; the server decides the XP.</summary>
+        [HttpPost("game-xp")]
+        public async Task<ActionResult<GameCompletionResultDto>> CompleteGame(
+            GameCompletionRequest request,
+            CancellationToken cancellationToken)
+        {
+            var callerUserId = Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+            return Ok(await _gamificationService.CompleteGameAsync(callerUserId, request, cancellationToken));
+        }
+
+        /// <summary>All-time XP ranking of every child; pass childId to include the caller's own child's row.</summary>
+        [HttpGet("xp-leaderboard")]
+        public async Task<ActionResult<XpLeaderboardDto>> XpLeaderboard(
+            [FromQuery] Guid? childId,
+            [FromQuery] int top = 20,
+            CancellationToken cancellationToken = default)
+        {
+            var callerUserId = Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+            return Ok(await _gamificationService.GetXpLeaderboardAsync(callerUserId, childId, top, cancellationToken));
+        }
+
         [HttpGet("leaderboard")]
         public async Task<ActionResult<IReadOnlyList<LeaderboardEntryDto>>> Leaderboard(
             [FromQuery] Guid? sessionId,

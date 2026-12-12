@@ -10,6 +10,9 @@ namespace iucs.meettomanage.domain.Enums
         Badge,
 
         /// <summary>Auto-granted when session stars cross a threshold (3/6/10).</summary>
-        Milestone
+        Milestone,
+
+        /// <summary>Experience points a child earned finishing a Learning Game. Server-computed; never a badge.</summary>
+        GameXp
     }
 }

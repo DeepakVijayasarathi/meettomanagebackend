@@ -92,6 +92,7 @@ namespace iucs.meettomanage.api.Data
             await EnsureSupportTicketEmailTemplatesAsync(context);
             await EnsureSupportTicketMenusAsync(context);
             await EnsureLearningPluginsMenusAsync(context);
+            await EnsureFamilyGamesMenusAsync(context);
             await EnsurePayoutApprovalsMenusAsync(context);
             await EnsureStaffLeaveMenusAsync(context);
             await EnsureStaffPayrollMenusAsync(context);
@@ -3292,6 +3293,33 @@ namespace iucs.meettomanage.api.Data
                     IsActive = true,
                     RequiredModule = PermissionModule.LearningPlugins.ToString(),
                 });
+            }
+        }
+
+        /// <summary>
+        /// Adds "Learning Games" and "Leaderboard" to the student view. Students learn through a parent's
+        /// account, so the parent portal gets them too, beside "Student View". Always visible: the game
+        /// subjects an academy plays are controlled by its plan, not by a role permission.
+        /// </summary>
+        private static async Task EnsureFamilyGamesMenusAsync(MeetToManageDbContext context)
+        {
+            foreach (var portal in new[] { "parent", "student" })
+            {
+                var anchor = context.MenuItems.Local.FirstOrDefault(m => m.Portal == portal && m.Path == "/student")
+                    ?? await context.MenuItems.FirstOrDefaultAsync(m => m.Portal == portal && m.Path == "/student");
+                if (anchor is null) continue;
+                var order = anchor.SortOrder;
+                foreach (var (label, path, icon) in new[] { ("Learning Games", "/student/games", "Gamepad2"), ("Leaderboard", "/student/leaderboard", "Trophy") })
+                {
+                    order++;
+                    if (context.MenuItems.Local.Any(m => m.Portal == portal && m.Path == path) ||
+                        await context.MenuItems.AnyAsync(m => m.Portal == portal && m.Path == path)) continue;
+                    context.MenuItems.Add(new MenuItem
+                    {
+                        Portal = portal, Section = anchor.Section, SectionOrder = anchor.SectionOrder, Label = label,
+                        Path = path, Icon = icon, SortOrder = order, IsActive = true,
+                    });
+                }
             }
         }
 

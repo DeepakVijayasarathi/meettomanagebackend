@@ -21,5 +21,11 @@ namespace iucs.meettomanage.application.Services
         /// Awards are stored under the participant's full name, so that is what is matched.
         /// </summary>
         Task<ChildRewardsDto> GetChildRewardsAsync(Guid parentUserId, Guid childId, CancellationToken cancellationToken = default);
+
+        /// <summary>Records experience points for a finished Learning Game, for a parent's own child, within a daily limit.</summary>
+        Task<GameCompletionResultDto> CompleteGameAsync(Guid parentUserId, GameCompletionRequest request, CancellationToken cancellationToken = default);
+
+        /// <summary>All-time XP ranking across every child: class stars (10 XP each) plus Learning Game XP.</summary>
+        Task<XpLeaderboardDto> GetXpLeaderboardAsync(Guid parentUserId, Guid? childId, int top, CancellationToken cancellationToken = default);
     }
 }
