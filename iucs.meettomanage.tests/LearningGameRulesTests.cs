@@ -1,5 +1,6 @@
 using System.Text.Json;
 using iucs.meettomanage.api.Controllers;
+using iucs.meettomanage.api.Saas;
 using iucs.meettomanage.application.Common.Exceptions;
 using iucs.meettomanage.domain.Entities.Saas;
 using Xunit;
@@ -35,5 +36,17 @@ public sealed class LearningGameRulesTests
     {
         var request = Choice("""{"targets":[3,"x"]}"""); request.GameType = "abacus"; request.Category = "Abacus";
         Assert.Throws<DomainValidationException>(() => LearningGameRules.Apply(new LearningGame(), request));
+    }
+
+    [Fact]
+    public void EverySubjectIsInTheCatalogueAndOnUntilSwitchedOff()
+    {
+        foreach (var subject in EntitlementKeys.GameSubjects)
+            Assert.NotNull(EntitlementKeys.Find(EntitlementKeys.SubjectKey(subject)));
+
+        var phonics = EntitlementKeys.SubjectKey("Phonics");
+        var plan = new TenantEntitlements(true, "basic", "Basic", null, new Dictionary<string, long> { [phonics] = 0 });
+        Assert.False(plan.HasModule(phonics));
+        Assert.True(plan.HasModule(EntitlementKeys.SubjectKey("Grammar")));
     }
 }

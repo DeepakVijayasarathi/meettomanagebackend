@@ -1,5 +1,7 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using iucs.meettomanage.api.Saas;
+using iucs.meettomanage.api.Tenancy;
 using iucs.meettomanage.application.Common.Exceptions;
 using iucs.meettomanage.domain.Data;
 using iucs.meettomanage.domain.Entities.Saas;
@@ -30,7 +32,7 @@ public sealed record LearningGameDto(Guid Id, string Slug, string Title, string 
 /// <summary>The platform-wide Learning Game Centre catalogue: operators manage it, every academy plays the active games.</summary>
 internal static class LearningGameRules
 {
-    public static readonly string[] Categories = ["Phonics", "Grammar", "English", "Abacus"];
+    public static IReadOnlyList<string> Categories => iucs.meettomanage.api.Saas.EntitlementKeys.GameSubjects;
     private static readonly Regex SlugPattern = new("^[a-z0-9][a-z0-9-]{1,58}[a-z0-9]$", RegexOptions.Compiled);
 
     public static LearningGameDto ToDto(LearningGame g) => new(g.Id, g.Slug, g.Title, g.Description, g.Category, g.AgeLabel,
@@ -106,7 +108,7 @@ internal static class LearningGameRules
 }
 
 [ApiController, Route("api/platform/learning-games"), Authorize(Policy = "PlatformAdmin")]
-public sealed class PlatformLearningGamesController(IDbContextFactory<MasterDbContext> factory) : ControllerBase
+public sealed class PlatformLearningGamesController(IDbContextFactory<MasterDbContext> factory, IEntitlementService entitlements) : ControllerBase
 {
     [HttpGet, ResponseCache(NoStore = true)]
     public async Task<IActionResult> List(CancellationToken ct)
@@ -139,6 +141,52 @@ public sealed class PlatformLearningGamesController(IDbContextFactory<MasterDbCo
         return Ok(LearningGameRules.ToDto(game));
     }
 
+    /// <summary>Which Learning Game Centre subjects each academy can see, resolved from its plan and overrides.</summary>
+    [HttpGet("access"), ResponseCache(NoStore = true)]
+    public async Task<IActionResult> Access(CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct);
+        var tenants = await db.Tenants.AsNoTracking().OrderBy(x => x.Name).Select(x => new { x.Id, x.Name, x.Code }).ToListAsync(ct);
+        var rows = new List<object>();
+        foreach (var tenant in tenants)
+        {
+            var granted = await entitlements.GetAsync(tenant.Id, ct);
+            rows.Add(new
+            {
+                tenantId = tenant.Id, tenant.Name, tenant.Code, managed = granted.Managed, plan = granted.PlanName,
+                subjects = EntitlementKeys.GameSubjects.ToDictionary(s => s, s => granted.HasModule(EntitlementKeys.SubjectKey(s))),
+            });
+        }
+        return Ok(new { subjects = EntitlementKeys.GameSubjects, tenants = rows });
+    }
+
+    public sealed class AccessRequest { public Dictionary<string, bool> Subjects { get; set; } = []; }
+
+    /// <summary>Sets which subjects one academy can play. Stored as per-academy overrides, so the plan itself is untouched.</summary>
+    [HttpPut("access/{tenantId:guid}")]
+    public async Task<IActionResult> SetAccess(Guid tenantId, [FromBody] AccessRequest request, CancellationToken ct)
+    {
+        if (request.Subjects.Keys.Any(k => !EntitlementKeys.GameSubjects.Contains(k)))
+            throw new DomainValidationException("Unknown subject. Choose from Phonics, Grammar, English and Abacus.");
+        await using var db = await factory.CreateDbContextAsync(ct);
+        if (!await db.Tenants.AnyAsync(x => x.Id == tenantId, ct)) throw new NotFoundException("Tenant", tenantId);
+        var sub = await db.TenantSubscriptions.SingleOrDefaultAsync(x => x.TenantId == tenantId, ct)
+            ?? throw new ConflictException("Assign this academy a plan before choosing its subjects.");
+        var existing = await db.TenantEntitlementOverrides.Where(x => x.TenantId == tenantId).ToListAsync(ct);
+        foreach (var (subject, enabled) in request.Subjects)
+        {
+            var key = EntitlementKeys.SubjectKey(subject);
+            var row = existing.SingleOrDefault(x => x.Key == key);
+            if (row is null)
+                db.TenantEntitlementOverrides.Add(new TenantEntitlementOverride { TenantId = tenantId, Key = key, ValueType = EntitlementValueType.Bool, Value = enabled ? 1 : 0, Reason = "Learning subjects" });
+            else { row.Value = enabled ? 1 : 0; row.ExpiresAtUtc = null; }
+        }
+        db.TenantSubscriptionEvents.Add(new TenantSubscriptionEvent { TenantId = tenantId, SubscriptionId = sub.Id, EventType = "overrides_changed", Detail = "Learning subjects", Actor = User.Identity?.Name ?? "platform" });
+        await db.SaveChangesAsync(ct);
+        entitlements.Invalidate(tenantId);
+        return NoContent();
+    }
+
     [HttpDelete("{id:guid}")]
     public async Task<IActionResult> Delete(Guid id, CancellationToken ct)
     {
@@ -148,15 +196,18 @@ public sealed class PlatformLearningGamesController(IDbContextFactory<MasterDbCo
     }
 }
 
-/// <summary>What an academy's Learning Game Centre plays: the active catalogue, in the operator's order.</summary>
+/// <summary>What an academy's Learning Game Centre plays: the active catalogue, limited to the subjects its plan includes.</summary>
 [ApiController, Route("api/learning-games"), Authorize]
-public sealed class LearningGamesController(IDbContextFactory<MasterDbContext> factory) : ControllerBase
+public sealed class LearningGamesController(IDbContextFactory<MasterDbContext> factory, IEntitlementService entitlements, TenantContext tenant) : ControllerBase
 {
     [HttpGet, ResponseCache(Duration = 60, Location = ResponseCacheLocation.Client)]
     public async Task<IActionResult> List(CancellationToken ct)
     {
+        var granted = tenant.TenantId is { } id ? await entitlements.GetAsync(id, ct) : TenantEntitlements.Unmanaged;
+        var subjects = EntitlementKeys.GameSubjects.Where(s => granted.HasModule(EntitlementKeys.SubjectKey(s))).ToList();
         await using var db = await factory.CreateDbContextAsync(ct);
-        var rows = await db.LearningGames.AsNoTracking().Where(x => x.IsActive).OrderBy(x => x.SortOrder).ThenBy(x => x.Title).ToListAsync(ct);
-        return Ok(rows.Select(LearningGameRules.ToDto));
+        var rows = await db.LearningGames.AsNoTracking().Where(x => x.IsActive && subjects.Contains(x.Category))
+            .OrderBy(x => x.SortOrder).ThenBy(x => x.Title).ToListAsync(ct);
+        return Ok(new { subjects, games = rows.Select(LearningGameRules.ToDto) });
     }
 }

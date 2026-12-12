@@ -86,7 +86,19 @@ public static class EntitlementKeys
         .Select(m => new Definition(ModuleKey(m), "Module: " + ModuleLabels.GetValueOrDefault(m, m.ToString()), EntitlementValueType.Bool, ""))
         .ToList();
 
-    public static readonly IReadOnlyList<Definition> All = [.. Catalog, .. Modules];
+    /// <summary>
+    /// Learning Game Centre subjects. Each is a module_ switch, so a plan includes every subject until the
+    /// operator switches one off, and a per-academy override can add or remove a subject for one academy.
+    /// </summary>
+    public static readonly IReadOnlyList<string> GameSubjects = ["Phonics", "Grammar", "English", "Abacus"];
+
+    public static string SubjectKey(string subject) => ModulePrefix + "games_" + subject.ToLowerInvariant();
+
+    public static readonly IReadOnlyList<Definition> Subjects = GameSubjects
+        .Select(s => new Definition(SubjectKey(s), "Module: Learning games – " + s, EntitlementValueType.Bool, ""))
+        .ToList();
+
+    public static readonly IReadOnlyList<Definition> All = [.. Catalog, .. Modules, .. Subjects];
 
     /// <summary>
     /// Menu pages every plan keeps even when their module is switched off. Enrollment Review
