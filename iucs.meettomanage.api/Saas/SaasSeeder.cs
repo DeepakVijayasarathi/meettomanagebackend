@@ -85,8 +85,8 @@ public static class SaasSeeder
         var existingPlans = await db.Plans.Include(x => x.Entitlements).ToListAsync(ct);
         foreach (var plan in existingPlans)
         {
-            AddMissingLimit(plan, EntitlementKeys.MaxSessionsPerMonth, DefaultUsageLimit(plan.Code));
-            AddMissingLimit(plan, EntitlementKeys.MaxRecordingsPerMonth, DefaultUsageLimit(plan.Code));
+            AddMissingLimit(db, plan, EntitlementKeys.MaxSessionsPerMonth, DefaultUsageLimit(plan.Code));
+            AddMissingLimit(db, plan, EntitlementKeys.MaxRecordingsPerMonth, DefaultUsageLimit(plan.Code));
             // Plans created before module gating include every module, as they always did.
             foreach (var module in EntitlementKeys.Modules)
                 AddMissingFlag(db, plan, module.Key, 1);
@@ -251,10 +251,12 @@ public static class SaasSeeder
         db.PlanEntitlements.Add(new PlanEntitlement { PlanId = plan.Id, Key = key, ValueType = EntitlementValueType.Bool, Value = value });
     }
 
-    private static void AddMissingLimit(Plan plan, string key, long value)
+    private static void AddMissingLimit(MasterDbContext db, Plan plan, string key, long value)
     {
         if (plan.Entitlements.Any(x => x.Key == key)) return;
-        plan.Entitlements.Add(new PlanEntitlement
+        // Add through the DbSet, never plan.Entitlements.Add(...): the key is generated client-side, so a row discovered via a
+        // tracked plan's collection is saved as an UPDATE (0 rows -> DbUpdateConcurrencyException) instead of an INSERT.
+        db.PlanEntitlements.Add(new PlanEntitlement
         {
             PlanId = plan.Id,
             Key = key,

@@ -351,6 +351,28 @@ public sealed class SaasSeederTests : IDisposable
     }
 
     [Fact]
+    public async Task PlanCreatedBeforeUsageMeteringIsBackfilledWithoutAConcurrencyError()
+    {
+        // Production hit DbUpdateConcurrencyException here on every startup: a limit row added through the tracked plan's
+        // collection (client-generated key) was saved as an UPDATE of 0 rows, aborting the rest of the seeder.
+        var options = Options.Create(new SaasOptions());
+        await SaasSeeder.SeedAsync(_factory, options, NullLogger.Instance);
+        await using (var db = _factory.CreateDbContext())
+        {
+            db.PlanEntitlements.RemoveRange(db.PlanEntitlements.Where(x => x.Plan.Code == "starter"
+                && (x.Key == EntitlementKeys.MaxSessionsPerMonth || x.Key == EntitlementKeys.MaxRecordingsPerMonth)));
+            await db.SaveChangesAsync();
+        }
+
+        await SaasSeeder.SeedAsync(_factory, options, NullLogger.Instance);
+
+        await using var check = _factory.CreateDbContext();
+        var starter = await check.Plans.Include(x => x.Entitlements).SingleAsync(x => x.Code == "starter");
+        Assert.Equal(1_000, starter.Entitlements.Single(x => x.Key == EntitlementKeys.MaxSessionsPerMonth).Value);
+        Assert.Equal(1_000, starter.Entitlements.Single(x => x.Key == EntitlementKeys.MaxRecordingsPerMonth).Value);
+    }
+
+    [Fact]
     public async Task SeedsPublicFreePlanWithCoreModulesAndKeepsEveryModuleOnExistingPlans()
     {
         var options = Options.Create(new SaasOptions());
