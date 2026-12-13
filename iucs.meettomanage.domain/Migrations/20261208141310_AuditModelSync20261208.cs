@@ -5,15 +5,14 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace iucs.meettomanage.domain.Migrations
 {
     /// <summary>
-    /// Re-baselines the EF model snapshot for the review tables. The original
-    /// AddReviews migration created these tables directly, so changing the
-    /// deployed schema here would drop audit columns and indexes.
+    /// Re-baselines the EF model snapshot for the review tables; no database operation. AddReviews now creates the tables
+    /// with the model's snake_case columns, so there is nothing for this step to change in the database.
     /// </summary>
     public partial class AuditModelSync20261208 : Migration
     {
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-            // Snapshot-only migration: the deployed review schema is already complete.
+            // Snapshot-only migration: AddReviews already creates the model's schema.
         }
 
         protected override void Down(MigrationBuilder migrationBuilder)
