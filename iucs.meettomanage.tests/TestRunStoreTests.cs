@@ -40,6 +40,43 @@ namespace iucs.meettomanage.tests
         }
 
         [Fact]
+        public void Levels_default_to_regression_and_are_totalled_per_level()
+        {
+            var store = new TestRunStore(_dir);
+            var smoke = Suite("Public pages", 2, area: "e2e"); smoke.Level = "smoke";
+            var uat = Suite("Child journey", 3, 1, area: "e2e"); uat.Level = "uat";
+            store.Add(Run(smoke, uat, Suite("Billing", 5)));
+
+            var levels = Assert.Single(store.List()).Levels;
+            Assert.Equal(2, levels["smoke"].Total);
+            Assert.Equal(4, levels["uat"].Total);
+            Assert.Equal(1, levels["uat"].Failed);
+            Assert.Equal(5, levels["regression"].Total);
+        }
+
+        [Fact]
+        public void Case_lists_must_match_the_suite_counts()
+        {
+            var store = new TestRunStore(_dir);
+            var ok = Suite("Journey", 1, 1, area: "e2e");
+            ok.Cases = [new() { Name = "a", Status = "passed" }, new() { Name = "b", Status = "failed", Message = "boom" }];
+            store.Add(Run(ok));
+            Assert.Equal(2, store.Get(store.List()[0].Id.ToString("N"))!.Suites[0].Cases!.Count);
+
+            var bad = Suite("Journey", 2, area: "e2e");
+            bad.Cases = [new() { Name = "a", Status = "passed" }];
+            Assert.Throws<DomainValidationException>(() => store.Add(Run(bad)));
+        }
+
+        [Fact]
+        public void An_unknown_level_is_rejected_by_validation()
+        {
+            var suite = Suite("x", 1); suite.Level = "nightly";
+            var results = new List<ValidationResult>();
+            Assert.False(Validator.TryValidateObject(suite, new ValidationContext(suite), results, true));
+        }
+
+        [Fact]
         public void List_is_newest_first()
         {
             var store = new TestRunStore(_dir);

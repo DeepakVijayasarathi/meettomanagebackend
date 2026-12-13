@@ -33,3 +33,15 @@ Every automated suite can be recorded in **Platform console → Test runs** (`/p
 - API: `GET/POST /api/platform/test-runs`, `GET /api/platform/test-runs/{id}` (PlatformAdmin only). Runs are stored as JSON files, not
   in a database: `TestRuns__Directory` if set, else `<Storage__LocalPath>/_qa/test-runs` (the persistent uploads volume), else
   `data/test-runs` under the content root. The 200 newest runs are kept.
+
+## QA Monitor: smoke, regression and UAT (Platform console)
+The live Playwright suite (`meettomanage/e2e-live`) is tagged by QA level, and the **Platform → QA Monitor** page shows each level with its latest result, a pass-rate trend and every test case.
+
+| Level | Question | Tag | Contents |
+|---|---|---|---|
+| Smoke | Is it alive? | `@smoke` | API health and anonymous access refused, sign-in page, wrong-PIN message, admin dashboard and core lists, 19 public pages. Read-only, about a minute. |
+| Regression | Did anything break? | `@regression` | Every portal's menus and role isolation, admin set-up journeys and form validation, plus the backend, web and mobile unit suites. |
+| UAT | Does it work for the user? | `@uat` | Cross-role business scenarios: parent adds a child, admin approves, child appears in the student portal; admin schedules a class, teacher sees it. |
+
+Run and record a level (test tenant only; the suite creates `QA-TEST` data and removes it):
+`node scripts/qa-run.mjs --only live --level smoke --submit` (needs `QA_ADMIN_EMAIL`, `QA_ADMIN_PIN`, and for `--submit` `QA_API_URL`, `QA_PLATFORM_EMAIL`, `QA_PLATFORM_PASSWORD`). Omit `--level` to run all three. `@maintenance` tests (data cleanup) are never counted as cases.

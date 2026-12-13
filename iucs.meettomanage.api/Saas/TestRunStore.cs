@@ -10,18 +10,31 @@ public sealed class TestFailureInput
     [MaxLength(2000)] public string? Message { get; set; }
 }
 
+/// <summary>One individual test case (recorded for UI suites so the QA Monitor can list every case).</summary>
+public sealed class TestCaseInput
+{
+    [Required, MaxLength(300)] public string Name { get; set; } = "";
+    [Required, RegularExpression("^(passed|failed|skipped)$")] public string Status { get; set; } = "";
+    [Range(0, long.MaxValue)] public long DurationMs { get; set; }
+    [MaxLength(2000)] public string? Message { get; set; }
+}
+
 /// <summary>One module's results inside one test run (e.g. backend / "Staff Payout", web / "platform").</summary>
 public sealed class TestSuiteInput
 {
     /// <summary>Which codebase produced it: backend, web or mobile.</summary>
     [Required, RegularExpression("^(backend|web|mobile|e2e)$")] public string Area { get; set; } = "";
     [Required, MaxLength(120)] public string Module { get; set; } = "";
+    /// <summary>QA level: smoke (is it alive), regression (did anything break) or uat (business scenarios). Defaults to regression.</summary>
+    [RegularExpression("^(smoke|regression|uat)$")] public string? Level { get; set; }
     [Range(0, 1_000_000)] public int Total { get; set; }
     [Range(0, 1_000_000)] public int Passed { get; set; }
     [Range(0, 1_000_000)] public int Failed { get; set; }
     [Range(0, 1_000_000)] public int Skipped { get; set; }
     [Range(0, long.MaxValue)] public long DurationMs { get; set; }
     [MaxLength(50)] public List<TestFailureInput> Failures { get; set; } = [];
+    /// <summary>Optional per-case results. When given, the case statuses must add up to the suite's counts.</summary>
+    [MaxLength(500)] public List<TestCaseInput>? Cases { get; set; }
 }
 
 public sealed class TestRunInput
@@ -36,7 +49,7 @@ public sealed class TestRunInput
 public sealed record TestTotals(int Total, int Passed, int Failed, int Skipped, long DurationMs);
 
 public sealed record TestRunSummary(Guid Id, DateTime CreatedAtUtc, DateTime? StartedAtUtc, string Source, string? Environment,
-    string? Commit, TestTotals Totals, int Modules, int FailedModules);
+    string? Commit, TestTotals Totals, int Modules, int FailedModules, IReadOnlyDictionary<string, TestTotals> Levels);
 
 public sealed record TestRunDetail(Guid Id, DateTime CreatedAtUtc, DateTime? StartedAtUtc, string Source, string? Environment,
     string? Commit, TestTotals Totals, IReadOnlyList<TestSuiteInput> Suites);
@@ -78,6 +91,10 @@ public sealed class TestRunStore
         return new TestTotals(total, passed, failed, skipped, ms);
     }
 
+    /// <summary>Totals per QA level; runs stored before levels existed count as regression.</summary>
+    public static Dictionary<string, TestTotals> LevelTotals(IEnumerable<TestSuiteInput> suites) =>
+        suites.GroupBy(x => x.Level ?? "regression").ToDictionary(g => g.Key, g => TotalsOf(g));
+
     public TestRunDetail Add(TestRunInput input, DateTime? now = null)
     {
         foreach (var s in input.Suites)
@@ -86,11 +103,14 @@ public sealed class TestRunStore
                 throw new DomainValidationException($"'{s.Module}': passed + failed + skipped must equal total.");
             if (s.Failures.Count > s.Failed)
                 throw new DomainValidationException($"'{s.Module}': more failure details than failed tests.");
+            if (s.Cases is { Count: > 0 } cases && (cases.Count != s.Total || cases.Count(c => c.Status == "passed") != s.Passed
+                    || cases.Count(c => c.Status == "failed") != s.Failed || cases.Count(c => c.Status == "skipped") != s.Skipped))
+                throw new DomainValidationException($"'{s.Module}': the listed cases must match the passed / failed / skipped counts.");
         }
 
         var created = now ?? DateTime.UtcNow;
         var stored = new Stored(Guid.NewGuid(), created, input.StartedAtUtc, input.Source.Trim(), input.Environment?.Trim(), input.Commit?.Trim(),
-            input.Suites.Select(s => { s.Module = s.Module.Trim(); return s; }).OrderBy(s => s.Area).ThenBy(s => s.Module, StringComparer.OrdinalIgnoreCase).ToList());
+            input.Suites.Select(s => { s.Module = s.Module.Trim(); s.Level ??= "regression"; return s; }).OrderBy(s => s.Area).ThenBy(s => s.Module, StringComparer.OrdinalIgnoreCase).ToList());
 
         lock (_gate)
         {
@@ -115,7 +135,8 @@ public sealed class TestRunStore
             var totals = TotalsOf(run.Suites);
             result.Add(new TestRunSummary(run.Id, run.CreatedAtUtc, run.StartedAtUtc, run.Source, run.Environment, run.Commit, totals,
                 run.Suites.Select(s => s.Module).Distinct(StringComparer.OrdinalIgnoreCase).Count(),
-                run.Suites.Where(s => s.Failed > 0).Select(s => s.Module).Distinct(StringComparer.OrdinalIgnoreCase).Count()));
+                run.Suites.Where(s => s.Failed > 0).Select(s => s.Module).Distinct(StringComparer.OrdinalIgnoreCase).Count(),
+                LevelTotals(run.Suites)));
         }
         return result;
     }
