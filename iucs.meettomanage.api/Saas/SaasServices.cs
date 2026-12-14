@@ -24,6 +24,8 @@ public static class SaasServices
         services.AddSingleton<TestRunStore>();
         services.AddHttpClient(SmokeRunner.ClientName, client => client.Timeout = TimeSpan.FromSeconds(10));
         services.AddSingleton<SmokeRunner>();
+        services.AddHttpClient(JenkinsQaRunner.ClientName, client => client.Timeout = TimeSpan.FromSeconds(10));
+        services.AddSingleton<JenkinsQaRunner>();
         services.AddSingleton<SaasUsageService>();
         services.AddSingleton<AiTokenMeter>();
         services.AddSingleton<SaasReminderService>();

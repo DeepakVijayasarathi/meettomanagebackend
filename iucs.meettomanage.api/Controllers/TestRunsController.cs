@@ -9,8 +9,25 @@ namespace iucs.meettomanage.api.Controllers;
 /// Submitted by scripts/qa-run.mjs; stored as files, never in a tenant or master database.
 /// </summary>
 [ApiController, Route("api/platform/test-runs"), Authorize(Policy = "PlatformAdmin")]
-public sealed class TestRunsController(TestRunStore store, SmokeRunner smoke) : ControllerBase
+public sealed class TestRunsController(TestRunStore store, SmokeRunner smoke, JenkinsQaRunner browser) : ControllerBase
 {
+    /// <summary>Whether the Jenkins browser job is set up, and whether a run is queued or running.</summary>
+    [HttpGet("browser/status")]
+    public async Task<IActionResult> BrowserStatus(CancellationToken ct) => Ok(await browser.StatusAsync(ct));
+
+    /// <summary>Starts a real-browser (Playwright) run of one level in Jenkins; its result is submitted back as a test run.</summary>
+    [HttpPost("browser/{level}")]
+    public async Task<IActionResult> RunBrowser(string level, CancellationToken ct)
+    {
+        if (!JenkinsQaRunner.Levels.Contains(level)) return NotFound();
+        var status = await browser.StatusAsync(ct);
+        if (status.Queued || status.Running)
+            return Conflict(new ProblemDetails { Title = "Run in progress", Detail = "A browser run is already queued or running. Wait for it to finish." });
+        var (ok, message) = await browser.StartAsync(level, ct);
+        return ok ? Accepted(new { message })
+            : Conflict(new ProblemDetails { Title = "Browser run not started", Detail = message });
+    }
+
     // One smoke run at a time, and not more than one every 10 seconds, so the button cannot be used to hammer the site.
     private static readonly SemaphoreSlim SmokeGate = new(1, 1);
     private static DateTime _lastSmokeUtc = DateTime.MinValue;
