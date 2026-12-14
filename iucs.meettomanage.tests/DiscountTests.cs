@@ -1,5 +1,6 @@
 using iucs.meettomanage.application.Common.Exceptions;
 using iucs.meettomanage.application.Dto.Billing;
+using iucs.meettomanage.application.Dto.Settings;
 using iucs.meettomanage.application.Services;
 using iucs.meettomanage.domain.Entities.Academics;
 using iucs.meettomanage.domain.Entities.Billing;
@@ -97,6 +98,25 @@ public sealed class DiscountTests : IDisposable
         tracked.AmountPaid = 100;
         await _db.Context.SaveChangesAsync();
         await Assert.ThrowsAsync<DomainValidationException>(() => _discounts.ApplyAsync(partPaid, "FREE", null));
+    }
+
+    [Fact]
+    public async Task NewInvoices_UseTheAcademyCurrency_AndOnlyInrOrUsdCanBeSaved()
+    {
+        var (_, parent, child) = await SeedFamilyAsync();
+        var audit = new AuditLogService(_db.UnitOfWork, _db.CurrentUser);
+        var settings = new SettingsService(_db.UnitOfWork, audit);
+
+        var untouched = await _billing.CreateInvoiceAsync(Request(parent, child.Id), notifyParent: false);
+        Assert.Equal("INR", untouched.Currency);
+
+        await settings.UpsertAsync([new UpdateSettingRequest { Key = "org.currency", Value = " usd ", Category = SettingCategory.General, IsPublic = true }]);
+        var inDollars = await _billing.CreateInvoiceAsync(Request(parent, child.Id), notifyParent: false);
+        Assert.Equal("USD", inDollars.Currency);
+
+        await Assert.ThrowsAsync<DomainValidationException>(() =>
+            settings.UpsertAsync([new UpdateSettingRequest { Key = "org.currency", Value = "EUR", Category = SettingCategory.General }]));
+        Assert.Equal("USD", (await _billing.CreateInvoiceAsync(Request(parent, child.Id), notifyParent: false)).Currency);
     }
 
     [Fact]

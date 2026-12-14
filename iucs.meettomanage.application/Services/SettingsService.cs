@@ -120,6 +120,15 @@ namespace iucs.meettomanage.application.Services
                 }
             }
 
+            // Billing currency: only the two the gateways and invoices are built for; a typo must not become an invoice currency.
+            var currencyUpdate = updates.FirstOrDefault(u => string.Equals(u.Key?.Trim(), AcademyCurrency.SettingKey, StringComparison.Ordinal));
+            if (currencyUpdate is not null)
+            {
+                var code = AcademyCurrency.Normalize(currencyUpdate.Value)
+                    ?? throw new DomainValidationException("Currency must be INR or USD.");
+                currencyUpdate.Value = code;
+            }
+
             var overLongValue = updates.FirstOrDefault(u => u.Value is not null && u.Value.Length > MaxValueLength);
             if (overLongValue is not null)
             {
