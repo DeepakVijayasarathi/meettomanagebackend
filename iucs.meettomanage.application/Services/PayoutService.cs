@@ -943,6 +943,7 @@ namespace iucs.meettomanage.application.Services
             // Monthly statement dispatch — the notification row records delivery state
             var teacherUser = await TeacherUserAsync(payout.TeacherProfileId, cancellationToken);
             var period = PayoutEmailBuilder.PeriodLabel(payout.PeriodYear, payout.PeriodMonth);
+var currency = await AcademyCurrency.GetAsync(_unitOfWork, cancellationToken);
             await _notificationService.SendTemplatedEmailAsync(
                 teacherUser.Id,
                 teacherUser.Email,
@@ -952,8 +953,8 @@ namespace iucs.meettomanage.application.Services
                 {
                     ["TeacherFirstName"] = teacherUser.FirstName,
                     ["Period"] = period,
-                    ["BreakdownHtml"] = PayoutEmailBuilder.BuildBreakdownHtml(items, payout.TotalAmount, teacherUser.TimeZoneId),
-                    ["Total"] = PayoutEmailBuilder.Money(payout.TotalAmount),
+                    ["BreakdownHtml"] = PayoutEmailBuilder.BuildBreakdownHtml(items, payout.TotalAmount, teacherUser.TimeZoneId, currency),
+                    ["Total"] = PayoutEmailBuilder.Money(payout.TotalAmount, currency),
                 },
                 cancellationToken);
 
@@ -986,6 +987,7 @@ namespace iucs.meettomanage.application.Services
                 .ToListAsync(cancellationToken);
             var teacherUser = await TeacherUserAsync(payout.TeacherProfileId, cancellationToken);
             var period = PayoutEmailBuilder.PeriodLabel(payout.PeriodYear, payout.PeriodMonth);
+var currency = await AcademyCurrency.GetAsync(_unitOfWork, cancellationToken);
             await _notificationService.SendTemplatedEmailAsync(
                 teacherUser.Id,
                 teacherUser.Email,
@@ -996,8 +998,8 @@ namespace iucs.meettomanage.application.Services
                     ["TeacherFirstName"] = teacherUser.FirstName,
                     ["Period"] = period,
                     ["PaidOn"] = DateTime.UtcNow.ToString("dd MMM yyyy", System.Globalization.CultureInfo.InvariantCulture),
-                    ["BreakdownHtml"] = PayoutEmailBuilder.BuildBreakdownHtml(items, payout.TotalAmount, teacherUser.TimeZoneId),
-                    ["Total"] = PayoutEmailBuilder.Money(payout.TotalAmount),
+                    ["BreakdownHtml"] = PayoutEmailBuilder.BuildBreakdownHtml(items, payout.TotalAmount, teacherUser.TimeZoneId, currency),
+                    ["Total"] = PayoutEmailBuilder.Money(payout.TotalAmount, currency),
                 },
                 cancellationToken);
 

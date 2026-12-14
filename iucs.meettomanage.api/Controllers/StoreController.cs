@@ -19,11 +19,13 @@ namespace iucs.meettomanage.api.Controllers
     {
         private readonly IStoreService _storeService;
         private readonly IDepartmentService _departmentService;
+        private readonly IDiscountService _discountService;
 
-        public StoreController(IStoreService storeService, IDepartmentService departmentService)
+        public StoreController(IStoreService storeService, IDepartmentService departmentService, IDiscountService discountService)
         {
             _storeService = storeService;
             _departmentService = departmentService;
+            _discountService = discountService;
         }
 
         [HttpGet("plans")]
@@ -37,6 +39,17 @@ namespace iucs.meettomanage.api.Controllers
         public async Task<ActionResult<IReadOnlyList<DepartmentDto>>> Departments(CancellationToken cancellationToken)
         {
             return Ok(await _departmentService.ListAsync(includeInactive: false, cancellationToken));
+        }
+
+        /// <summary>
+        /// "Does this promo code work for this course, and what would it cost?" Read-only: nothing is redeemed. Tightly
+        /// rate limited and the rejection message is always the same, so the endpoint can't be used to guess codes.
+        /// </summary>
+        [HttpPost("discount-codes/check")]
+        [EnableRateLimiting("store-discount")]
+        public async Task<ActionResult<DiscountPreviewDto>> CheckDiscount(CheckDiscountRequest request, CancellationToken cancellationToken)
+        {
+            return Ok(await _discountService.PreviewForPlanAsync(request.Code, request.PackagePlanId, cancellationToken));
         }
 
         [HttpPost("inquiries")]

@@ -42,6 +42,26 @@ namespace iucs.meettomanage.application.Services
         public bool IsActive { get; set; } = true;
     }
 
+    /// <summary>Public "does this code work for this course?" request; never uses the code up.</summary>
+    public class CheckDiscountRequest
+    {
+        [Required, StringLength(32)] public string Code { get; set; } = null!;
+        [Required] public Guid PackagePlanId { get; set; }
+    }
+
+    /// <summary>Result of a public code check. <see cref="Message"/> is deliberately the same for every kind of rejection, so codes can't be probed.</summary>
+    public class DiscountPreviewDto
+    {
+        public bool Valid { get; set; }
+        public string? Message { get; set; }
+        public string? Code { get; set; }
+        public decimal? PercentOff { get; set; }
+        public decimal? AmountOff { get; set; }
+        public decimal OriginalPrice { get; set; }
+        public decimal DiscountAmount { get; set; }
+        public decimal FinalPrice { get; set; }
+    }
+
     public class ApplyDiscountRequest
     {
         [Required, StringLength(32)] public string Code { get; set; } = null!;
@@ -54,6 +74,8 @@ namespace iucs.meettomanage.application.Services
         Task<DiscountCodeDto> UpdateAsync(Guid id, SaveDiscountCodeRequest request, CancellationToken cancellationToken = default);
         /// <summary>Applies a code to an unpaid invoice. A parent may only use it on their own invoices.</summary>
         Task<Invoice> ApplyAsync(Guid invoiceId, string code, Guid? parentUserId, CancellationToken cancellationToken = default);
+        /// <summary>Public: what a code would take off a plan's price. Read-only. A family's own once-per-family limit is only known at invoice time.</summary>
+        Task<DiscountPreviewDto> PreviewForPlanAsync(string code, Guid packagePlanId, CancellationToken cancellationToken = default);
         /// <summary>Staff: takes any discount back off an unpaid invoice.</summary>
         Task<Invoice> RemoveAsync(Guid invoiceId, CancellationToken cancellationToken = default);
     }
@@ -139,6 +161,29 @@ namespace iucs.meettomanage.application.Services
             }, cancellationToken);
             await unitOfWork.SaveChangesAsync(cancellationToken);
             return invoice;
+        }
+
+        public async Task<DiscountPreviewDto> PreviewForPlanAsync(string code, Guid packagePlanId, CancellationToken cancellationToken = default)
+        {
+            const string invalid = "That code isn't valid or doesn't apply to this course.";
+            var plan = await unitOfWork.Repository<PackagePlan>().Query().FirstOrDefaultAsync(p => p.Id == packagePlanId && p.IsActive, cancellationToken)
+                ?? throw new NotFoundException("That plan is no longer available.");
+            var normalized = Normalize(code);
+            var discount = await unitOfWork.Repository<DiscountCode>().Query().FirstOrDefaultAsync(c => c.Code == normalized, cancellationToken);
+            var now = DateTime.UtcNow;
+            if (discount is null || !discount.IsActive
+                || (discount.ValidFromUtc is { } from && now < from) || (discount.ValidUntilUtc is { } until && now > until)
+                || (discount.MaxRedemptions is { } max && discount.RedemptionCount >= max)
+                || (discount.CourseId is { } onlyCourse && onlyCourse != plan.CourseId))
+                return new DiscountPreviewDto { Valid = false, Message = invalid, OriginalPrice = plan.Price, FinalPrice = plan.Price };
+            var amount = Calculate(plan.Price, discount.PercentOff, discount.AmountOff);
+            if (amount <= 0)
+                return new DiscountPreviewDto { Valid = false, Message = invalid, OriginalPrice = plan.Price, FinalPrice = plan.Price };
+            return new DiscountPreviewDto
+            {
+                Valid = true, Code = discount.Code, PercentOff = discount.PercentOff, AmountOff = discount.AmountOff,
+                OriginalPrice = plan.Price, DiscountAmount = amount, FinalPrice = plan.Price - amount,
+            };
         }
 
         public async Task<Invoice> RemoveAsync(Guid invoiceId, CancellationToken cancellationToken = default)

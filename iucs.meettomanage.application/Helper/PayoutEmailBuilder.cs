@@ -20,13 +20,17 @@ namespace iucs.meettomanage.application.Helper
         private const string CellStyle = "padding:8px 10px;border-bottom:1px solid #E5E7EB;vertical-align:top;";
         private const string HeadStyle = "padding:8px 10px;border-bottom:2px solid #E5E7EB;text-align:left;font-size:12px;color:#6B7280;";
 
-        public static string Money(decimal amount) =>
-            (amount < 0 ? "-" : string.Empty) + "₹" + Math.Abs(amount).ToString("N2", Inr);
+        public static string Money(decimal amount, string currency = "INR")
+        {
+            var usd = string.Equals(currency, "USD", StringComparison.OrdinalIgnoreCase);
+            return (amount < 0 ? "-" : string.Empty) + (usd ? "$" : "₹")
+                + Math.Abs(amount).ToString("N2", usd ? CultureInfo.GetCultureInfo("en-US") : Inr);
+        }
 
         public static string PeriodLabel(int year, int month) =>
             new DateTime(year, month, 1).ToString("MMMM yyyy", CultureInfo.InvariantCulture);
 
-        public static string BuildBreakdownHtml(IReadOnlyCollection<PayoutItem> items, decimal total, string? timeZoneId)
+        public static string BuildBreakdownHtml(IReadOnlyCollection<PayoutItem> items, decimal total, string? timeZoneId, string currency = "INR")
         {
             var ordered = items.OrderBy(i => i.ClassSession?.ScheduledStartAtUtc ?? i.CreatedAtUtc).ToList();
             var sessions = ordered.Where(i => i.Type == PayoutItemType.SessionEarning).ToList();
@@ -37,16 +41,16 @@ namespace iucs.meettomanage.application.Helper
 
             html.Append("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"border-collapse:collapse;margin:16px 0;font-size:14px;\">");
             SummaryRow(html, "Sessions conducted", sessions.Count.ToString(Inr));
-            SummaryRow(html, "Session earnings", Money(sessions.Sum(i => i.Amount)));
-            SummaryRow(html, "Additions", Money(additions.Sum(i => i.Amount)));
-            SummaryRow(html, "Deductions", Money(deductions.Sum(i => i.Amount)));
+            SummaryRow(html, "Session earnings", Money(sessions.Sum(i => i.Amount), currency));
+            SummaryRow(html, "Additions", Money(additions.Sum(i => i.Amount), currency));
+            SummaryRow(html, "Deductions", Money(deductions.Sum(i => i.Amount), currency));
             html.Append("<tr><td style=\"padding:12px 10px;background:#EEF2FF;font-weight:700;\">Net payable</td>")
                 .Append("<td style=\"padding:12px 10px;background:#EEF2FF;font-weight:700;font-size:18px;text-align:right;white-space:nowrap;\">")
-                .Append(Money(total)).Append("</td></tr></table>");
+                .Append(Money(total, currency)).Append("</td></tr></table>");
 
-            Section(html, "Session details", sessions, timeZoneId);
-            Section(html, "Additions", additions, timeZoneId);
-            Section(html, "Deductions", deductions, timeZoneId);
+            Section(html, "Session details", sessions, timeZoneId, currency);
+            Section(html, "Additions", additions, timeZoneId, currency);
+            Section(html, "Deductions", deductions, timeZoneId, currency);
 
             return html.ToString();
         }
@@ -57,7 +61,7 @@ namespace iucs.meettomanage.application.Helper
                 .Append("<td style=\"").Append(CellStyle).Append("text-align:right;white-space:nowrap;\">").Append(value).Append("</td></tr>");
         }
 
-        private static void Section(StringBuilder html, string title, List<PayoutItem> lines, string? timeZoneId)
+        private static void Section(StringBuilder html, string title, List<PayoutItem> lines, string? timeZoneId, string currency)
         {
             if (lines.Count == 0)
             {
@@ -80,7 +84,7 @@ namespace iucs.meettomanage.application.Helper
                 }
 
                 html.Append("</td><td style=\"").Append(CellStyle).Append("text-align:right;white-space:nowrap;\">")
-                    .Append(Money(line.Amount)).Append("</td></tr>");
+                    .Append(Money(line.Amount, currency)).Append("</td></tr>");
             }
 
             html.Append("</table>");

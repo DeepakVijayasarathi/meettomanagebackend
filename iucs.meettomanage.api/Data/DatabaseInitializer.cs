@@ -111,6 +111,7 @@ namespace iucs.meettomanage.api.Data
             await EnsureParentRecordingsMenuAsync(context);
             await EnsureChatbotMenusAsync(context);
             await EnsureAiInsightsMenuAsync(context);
+            await EnsureApiMenuAsync(context);
             await SeedChatFaqsAsync(context);
             await EnsureAdditionalChatFaqsAsync(context);
             await BackfillPlainTextNotificationBodiesAsync(context);
@@ -2221,6 +2222,25 @@ namespace iucs.meettomanage.api.Data
         }
 
         /// <summary>Adds the owner-facing AI intelligence page to databases seeded before it existed.</summary>
+        /// <summary>
+        /// Admin > API &amp; Website: ready-to-copy public API links and the embeddable demo-booking form. Sits under
+        /// Settings &amp; Branding, gated on the Settings module. Idempotent per path.
+        /// </summary>
+        private static async Task EnsureApiMenuAsync(MeetToManageDbContext context)
+        {
+            if (context.MenuItems.Local.Any(m => m.Portal == "admin" && m.Path == "/admin/api") ||
+                await context.MenuItems.AnyAsync(m => m.Portal == "admin" && m.Path == "/admin/api")) return;
+
+            var settings = await context.MenuItems.FirstOrDefaultAsync(m => m.Portal == "admin" && m.Path == "/admin/settings");
+            context.MenuItems.Add(new MenuItem
+            {
+                Portal = "admin", Section = settings?.Section ?? "System", SectionOrder = settings?.SectionOrder ?? 9,
+                Label = "API & Website", Path = "/admin/api", Icon = "Plug",
+                SortOrder = (settings?.SortOrder ?? 0) + 1, IsActive = true,
+                RequiredModule = PermissionModule.Settings.ToString(),
+            });
+        }
+
         private static async Task EnsureAiInsightsMenuAsync(MeetToManageDbContext context)
         {
             if (context.MenuItems.Local.Any(m => m.Portal == "admin" && m.Path == "/admin/ai-insights") ||

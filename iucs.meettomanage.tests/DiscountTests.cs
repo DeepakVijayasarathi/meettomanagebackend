@@ -1,5 +1,6 @@
 using iucs.meettomanage.application.Common.Exceptions;
 using iucs.meettomanage.application.Dto.Billing;
+using iucs.meettomanage.application.Dto.Settings;
 using iucs.meettomanage.application.Services;
 using iucs.meettomanage.domain.Entities.Academics;
 using iucs.meettomanage.domain.Entities.Billing;
@@ -100,6 +101,25 @@ public sealed class DiscountTests : IDisposable
     }
 
     [Fact]
+    public async Task NewInvoices_UseTheAcademyCurrency_AndOnlyInrOrUsdCanBeSaved()
+    {
+        var (_, parent, child) = await SeedFamilyAsync();
+        var audit = new AuditLogService(_db.UnitOfWork, _db.CurrentUser);
+        var settings = new SettingsService(_db.UnitOfWork, audit);
+
+        var untouched = await _billing.CreateInvoiceAsync(Request(parent, child.Id), notifyParent: false);
+        Assert.Equal("INR", untouched.Currency);
+
+        await settings.UpsertAsync([new UpdateSettingRequest { Key = "org.currency", Value = " usd ", Category = SettingCategory.General, IsPublic = true }]);
+        var inDollars = await _billing.CreateInvoiceAsync(Request(parent, child.Id), notifyParent: false);
+        Assert.Equal("USD", inDollars.Currency);
+
+        await Assert.ThrowsAsync<DomainValidationException>(() =>
+            settings.UpsertAsync([new UpdateSettingRequest { Key = "org.currency", Value = "EUR", Category = SettingCategory.General }]));
+        Assert.Equal("USD", (await _billing.CreateInvoiceAsync(Request(parent, child.Id), notifyParent: false)).Currency);
+    }
+
+    [Fact]
     public async Task SiblingDiscount_AppliesToRecurringInvoicesForTheSecondChildOnly()
     {
         var (_, parent, firstChild) = await SeedFamilyAsync();
@@ -123,6 +143,38 @@ public sealed class DiscountTests : IDisposable
         Assert.Equal(100m, forSecond.DiscountAmount);
         Assert.Equal("Sibling discount", forSecond.DiscountLabel);
         Assert.Equal(1000m, manual.Amount);
+    }
+
+    [Fact]
+    public async Task PublicCheck_PreviewsThePrice_WithoutUsingTheCodeUp_AndNeverSaysWhyItFailed()
+    {
+        var plan = new PackagePlan { Name = "Monthly", Price = 2000 };
+        _db.Context.Add(plan);
+        await _db.Context.SaveChangesAsync();
+        await _discounts.CreateAsync(new SaveDiscountCodeRequest { Code = "welcome25", PercentOff = 25, MaxRedemptions = 1 });
+        await _discounts.CreateAsync(new SaveDiscountCodeRequest { Code = "OFF", AmountOff = 300, IsActive = false });
+        await _discounts.CreateAsync(new SaveDiscountCodeRequest { Code = "OLD", PercentOff = 10, ValidUntilUtc = DateTime.UtcNow.AddDays(-1) });
+
+        var ok = await _discounts.PreviewForPlanAsync(" Welcome25 ", plan.Id);
+        Assert.True(ok.Valid);
+        Assert.Equal("WELCOME25", ok.Code);
+        Assert.Equal(2000m, ok.OriginalPrice);
+        Assert.Equal(500m, ok.DiscountAmount);
+        Assert.Equal(1500m, ok.FinalPrice);
+
+        // Read-only: checking again still works and nothing was redeemed.
+        Assert.True((await _discounts.PreviewForPlanAsync("WELCOME25", plan.Id)).Valid);
+        Assert.Equal(0, Assert.Single(await _discounts.ListAsync(), c => c.Code == "WELCOME25").RedemptionCount);
+
+        // Unknown, switched off and expired codes all get the identical answer.
+        var unknown = await _discounts.PreviewForPlanAsync("NOPE", plan.Id);
+        var inactive = await _discounts.PreviewForPlanAsync("OFF", plan.Id);
+        var expired = await _discounts.PreviewForPlanAsync("OLD", plan.Id);
+        Assert.All(new[] { unknown, inactive, expired }, r => { Assert.False(r.Valid); Assert.Equal(2000m, r.FinalPrice); });
+        Assert.Equal(unknown.Message, inactive.Message);
+        Assert.Equal(unknown.Message, expired.Message);
+
+        await Assert.ThrowsAsync<NotFoundException>(() => _discounts.PreviewForPlanAsync("WELCOME25", Guid.NewGuid()));
     }
 
     private static CreateInvoiceRequest Request(ParentProfile parent, Guid? childId) => new()
