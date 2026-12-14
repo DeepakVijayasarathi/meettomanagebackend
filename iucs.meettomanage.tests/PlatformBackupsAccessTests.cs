@@ -70,3 +70,54 @@ public class PlatformBackupConfigSecurityTests
     [InlineData("/usr/bin/pg_dump_evil")]
     public void PgDumpPath_MayOnlyPointAtPgDump(string path) => Assert.NotNull(PlatformBackupSettingsService.ValidatePgDumpPath(path));
 }
+
+public class PlatformBackupScheduleTests
+{
+    private static PlatformBackupSettings Settings(string mode, int minutes = 30, bool enabled = true, DateTime? anchor = null) =>
+        new(mode, minutes, "30 2 * * *", enabled, "UTC", 3, "", "folder", "id", "secret", "token", anchor);
+
+    private static readonly DateTime Now = new(2026, 12, 14, 12, 0, 0, DateTimeKind.Utc);
+
+    [Fact]
+    public void Interval_RunsEveryNMinutesAfterTheLastRunStarted()
+    {
+        var next = PlatformBackupSchedule.NextRunUtc(Settings("interval", 30, anchor: Now.AddHours(-5)), lastRunStartedUtc: Now.AddMinutes(-10), Now);
+        Assert.Equal(Now.AddMinutes(20), next);   // 10 minutes ago + 30
+    }
+
+    [Fact]
+    public void Interval_WithNoRunYet_CountsFromWhenTheScheduleWasSaved()
+    {
+        Assert.Equal(Now.AddMinutes(-20).AddMinutes(30), PlatformBackupSchedule.NextRunUtc(Settings("interval", 30, anchor: Now.AddMinutes(-20)), null, Now));
+    }
+
+    [Fact]
+    public void Interval_SavedAfterTheLastRun_RestartsTheClock()
+    {
+        // An old run must not make a freshly saved "every 30 minutes" fire immediately.
+        var next = PlatformBackupSchedule.NextRunUtc(Settings("interval", 30, anchor: Now.AddMinutes(-1)), Now.AddDays(-2), Now);
+        Assert.Equal(Now.AddMinutes(29), next);
+    }
+
+    [Fact]
+    public void Interval_IsDueOnceTheDurationHasPassed()
+    {
+        var next = PlatformBackupSchedule.NextRunUtc(Settings("interval", 30, anchor: Now.AddHours(-1)), Now.AddMinutes(-31), Now);
+        Assert.True(next <= Now);
+    }
+
+    [Fact]
+    public void TimeBased_UsesTheCronExpression() =>
+        Assert.Equal(new DateTime(2026, 12, 15, 2, 30, 0, DateTimeKind.Utc), PlatformBackupSchedule.NextRunUtc(Settings("time"), null, Now));
+
+    [Fact]
+    public void Disabled_HasNoNextRun() => Assert.Null(PlatformBackupSchedule.NextRunUtc(Settings("interval", enabled: false), null, Now));
+
+    [Theory]
+    [InlineData(4)]
+    [InlineData(10081)]
+    [InlineData(0)]
+    [InlineData(-5)]
+    public void IntervalOutsideTheAllowedRange_IsOutOfBounds(int minutes) =>
+        Assert.False(minutes is >= PlatformBackupSchedule.MinIntervalMinutes and <= PlatformBackupSchedule.MaxIntervalMinutes);
+}

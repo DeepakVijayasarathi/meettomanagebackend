@@ -18,7 +18,10 @@ public sealed class PlatformBackupsController(PlatformBackupSettingsService sett
     /// <summary>Write-only secrets: a blank value keeps what is stored.</summary>
     public sealed class BackupConfigRequest
     {
-        [Required, MaxLength(100)] public string Cron { get; set; } = "";
+        /// <summary>"time" (cron) or "interval" (every IntervalMinutes).</summary>
+        [Required, MaxLength(10)] public string Mode { get; set; } = "time";
+        public int IntervalMinutes { get; set; } = 60;
+        [MaxLength(100)] public string Cron { get; set; } = "";
         public bool Enabled { get; set; }
         [Required, MaxLength(60)] public string TimeZone { get; set; } = "";
         [Range(1, 30)] public int Keep { get; set; } = 3;
@@ -40,7 +43,7 @@ public sealed class PlatformBackupsController(PlatformBackupSettingsService sett
     public async Task<IActionResult> SaveConfig(BackupConfigRequest r, CancellationToken ct)
     {
         Response.Headers.CacheControl = "no-store";
-        var problem = await settings.SaveAsync(new PlatformBackupConfigInput(r.Cron, r.Enabled, r.TimeZone, r.Keep, r.PgDumpPath,
+        var problem = await settings.SaveAsync(new PlatformBackupConfigInput(r.Mode, r.IntervalMinutes, r.Cron, r.Enabled, r.TimeZone, r.Keep, r.PgDumpPath,
             r.DriveFolderId, r.DriveClientId, r.DriveClientSecret, r.DriveRefreshToken), ct);
         if (problem is not null) throw new DomainValidationException(problem);
         return Ok(await settings.GetViewAsync(ct));
