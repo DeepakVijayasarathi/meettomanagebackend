@@ -35,6 +35,11 @@ public static class SaasServices
         services.AddSingleton<SaasUsageBackgroundService>();
         services.AddHostedService(sp => sp.GetRequiredService<SaasLifecycleBackgroundService>());
         services.AddHostedService(sp => sp.GetRequiredService<SaasUsageBackgroundService>());
+        // Platform database backups: settings (encrypted secrets), Drive client, runner and the scheduler.
+        services.AddSingleton<PlatformBackupSettingsService>();
+        services.AddSingleton<PlatformBackupDrive>();
+        services.AddSingleton<PlatformBackupService>();
+        services.AddHostedService<PlatformBackupBackgroundService>();
         return services;
     }
 

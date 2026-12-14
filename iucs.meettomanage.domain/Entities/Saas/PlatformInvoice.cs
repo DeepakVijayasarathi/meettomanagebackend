@@ -13,7 +13,14 @@ public class PlatformInvoice
     public Guid? SubscriptionId { get; set; }
     public DateTime PeriodStartUtc { get; set; }
     public DateTime PeriodEndUtc { get; set; }
+    /// <summary>Sum of the invoice lines before any discount.</summary>
     public decimal Subtotal { get; set; }
+    /// <summary>"Percent" or "Amount" when the operator granted a discount; null otherwise.</summary>
+    [MaxLength(10)] public string? DiscountType { get; set; }
+    /// <summary>The percentage entered when <see cref="DiscountType"/> is "Percent"; zero otherwise.</summary>
+    public decimal DiscountPercent { get; set; }
+    /// <summary>The discount in currency, already deducted. GST is charged on <c>Subtotal - DiscountAmount</c>.</summary>
+    public decimal DiscountAmount { get; set; }
     public decimal TaxRatePercent { get; set; }
     public decimal TaxAmount { get; set; }
     /// <summary>Parts of <see cref="TaxAmount"/>: CGST + SGST within the supplier's state, IGST between states. Zero when not split.</summary>

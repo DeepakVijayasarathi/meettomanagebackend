@@ -77,6 +77,8 @@ public static class SaasModelConfiguration
             e.HasKey(x => x.Id);
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(16);
             e.Property(x => x.Subtotal).HasPrecision(12, 2);
+            e.Property(x => x.DiscountPercent).HasPrecision(5, 2);
+            e.Property(x => x.DiscountAmount).HasPrecision(12, 2);
             e.Property(x => x.TaxRatePercent).HasPrecision(5, 2);
             e.Property(x => x.TaxAmount).HasPrecision(12, 2);
             e.Property(x => x.CgstAmount).HasPrecision(12, 2);
@@ -156,6 +158,13 @@ public static class SaasModelConfiguration
             e.ToTable("platform_setting");
             e.HasKey(x => x.Id);
             e.HasIndex(x => x.Key).IsUnique();
+        });
+
+        modelBuilder.Entity<PlatformBackupRun>(e =>
+        {
+            e.ToTable("platform_backup_run");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => x.StartedAtUtc);
         });
 
         modelBuilder.Entity<LearningGame>(e =>

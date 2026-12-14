@@ -1,5 +1,6 @@
 using System.Reflection;
 using iucs.meettomanage.api.Controllers;
+using iucs.meettomanage.api.Saas;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc.Routing;
 using Xunit;
@@ -8,7 +9,7 @@ namespace iucs.meettomanage.tests;
 
 public class PlatformBackupsAccessTests
 {
-    /// <summary>Backups expose every tenant's data location and trigger dumps: platform admin only, never anonymous.</summary>
+    /// <summary>Backups can start dumps and hold Drive credentials: platform admin only, never anonymous.</summary>
     [Fact]
     public void BackupEndpoints_RequireThePlatformAdminPolicy()
     {
@@ -23,32 +24,49 @@ public class PlatformBackupsAccessTests
 
 public class PlatformBackupConfigSecurityTests
 {
-    [Theory]
-    [InlineData("http://localhost:4400")]
-    [InlineData("http://db-backup:4400")]
-    [InlineData("http://10.0.0.5:4400")]
-    [InlineData("http://192.168.1.20:4400")]
-    [InlineData("https://backup.example.com")]
-    public void ValidAddresses_AreAccepted(string url) => Assert.Null(iucs.meettomanage.api.Saas.PlatformBackupSettingsService.ValidateBaseUrl(url));
-
-    [Theory]
-    [InlineData("")]
-    [InlineData("ftp://host")]
-    [InlineData("not a url")]
-    [InlineData("http://169.254.169.254")]           // cloud metadata
-    [InlineData("http://0.0.0.0:4400")]
-    [InlineData("http://user:pass@localhost:4400")]  // embedded credentials
-    [InlineData("http://localhost:4400/path")]
-    [InlineData("http://localhost:4400?x=1")]
-    [InlineData("http://backup.example.com")]        // clear-text to a public host
-    public void UnsafeAddresses_AreRejected(string url) => Assert.NotNull(iucs.meettomanage.api.Saas.PlatformBackupSettingsService.ValidateBaseUrl(url));
-
-    /// <summary>The key is write-only: nothing the console can read may carry it.</summary>
+    /// <summary>Secrets are write-only: no type the console can read may carry their value.</summary>
     [Fact]
-    public void ConfigView_HasNoApiKeyValue()
+    public void ConfigView_CarriesOnlyIsSetFlagsForSecrets()
     {
-        var props = typeof(iucs.meettomanage.api.Saas.PlatformBackupConfigView).GetProperties().Select(p => p.Name).ToList();
-        Assert.DoesNotContain(props, n => n.Equals("ApiKey", StringComparison.OrdinalIgnoreCase) || n.Contains("Secret", StringComparison.OrdinalIgnoreCase));
-        Assert.Contains("HasApiKey", props);
+        var props = typeof(PlatformBackupConfigView).GetProperties();
+        Assert.Contains(props, p => p.Name == nameof(PlatformBackupConfigView.HasDriveClientSecret) && p.PropertyType == typeof(bool));
+        Assert.Contains(props, p => p.Name == nameof(PlatformBackupConfigView.HasDriveRefreshToken) && p.PropertyType == typeof(bool));
+        Assert.DoesNotContain(props, p => p.PropertyType == typeof(string) && (p.Name.Contains("Secret") || p.Name.Contains("Token") || p.Name.Contains("Password")));
     }
+
+    [Fact]
+    public void NoControllerActionReturnsTheServerSideSettingsType()
+    {
+        // PlatformBackupSettings holds decrypted secrets and must stay server-side.
+        var actions = typeof(PlatformBackupsController).GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly);
+        Assert.DoesNotContain(actions, m => m.ReturnType.GenericTypeArguments.Contains(typeof(PlatformBackupSettings)));
+    }
+
+    [Theory]
+    [InlineData("30 2 * * *", true)]
+    [InlineData("*/15 * * * *", true)]
+    [InlineData("38 19 * * *", true)]
+    [InlineData("bad", false)]
+    [InlineData("", false)]
+    [InlineData("* * * *", false)]
+    public void Cron_IsValidated(string cron, bool valid) =>
+        Assert.Equal(valid, Cronos.CronExpression.TryParse(cron, Cronos.CronFormat.Standard, out _));
+
+    [Theory]
+    [InlineData("1AbCdEfGhIjKlMnOpQrStUv_-123", "1AbCdEfGhIjKlMnOpQrStUv_-123")]
+    [InlineData("https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOpQrStUv_-123?usp=sharing", "1AbCdEfGhIjKlMnOpQrStUv_-123")]
+    [InlineData("https://drive.google.com/drive/u/0/folders/1AbCdEfGhIjKlMnOpQrStUv_-123", "1AbCdEfGhIjKlMnOpQrStUv_-123")]
+    [InlineData("short", null)]
+    [InlineData("a b c d e f g h i j k l", null)]
+    [InlineData("'; drop--", null)]
+    [InlineData("", null)]
+    public void DriveFolder_AcceptsALinkOrAnId(string input, string? expected) =>
+        Assert.Equal(expected, PlatformBackupSettingsService.ExtractFolderId(input));
+
+    [Theory]
+    [InlineData("pg_dump")]                       // not rooted
+    [InlineData("C:\\Windows\\System32\\cmd.exe")]  // not pg_dump
+    [InlineData("/bin/sh")]
+    [InlineData("/usr/bin/pg_dump_evil")]
+    public void PgDumpPath_MayOnlyPointAtPgDump(string path) => Assert.NotNull(PlatformBackupSettingsService.ValidatePgDumpPath(path));
 }
