@@ -22,6 +22,8 @@ public static class SaasServices
             : new ManualPlatformGateway());
         services.AddSingleton<PlatformAuditWriter>();
         services.AddSingleton<TestRunStore>();
+        services.AddHttpClient(SmokeRunner.ClientName, client => client.Timeout = TimeSpan.FromSeconds(10));
+        services.AddSingleton<SmokeRunner>();
         services.AddSingleton<SaasUsageService>();
         services.AddSingleton<AiTokenMeter>();
         services.AddSingleton<SaasReminderService>();
