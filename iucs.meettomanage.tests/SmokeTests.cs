@@ -3556,11 +3556,16 @@ namespace iucs.meettomanage.tests
             await Assert.ThrowsAsync<DomainValidationException>(() => service.SaveForParentAsync(parentUser.Id, child.Id, pastStart));
         }
 
+        /// <summary>A holiday is a calendar date in the academy's time zone (Asia/Kolkata), so a session's holiday date is its local date,
+        /// not its UTC date. The two differ for part of every day, which made these tests fail depending on the hour they ran.</summary>
+        private static DateOnly LocalHolidayDate(DateTime utc) =>
+            DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(utc, TimeZoneInfo.FindSystemTimeZoneById(DateTimeDisplay.DefaultTimeZoneId)));
+
         [Fact]
         public async Task CreateHoliday_CancelsClashingSessions_WithoutShiftingThem()
         {
             var (_, _, session) = await SeedBatchWithSessionAsync(totalSessions: 2);
-            var holidayDate = DateOnly.FromDateTime(session.ScheduledStartAtUtc);
+            var holidayDate = LocalHolidayDate(session.ScheduledStartAtUtc);
             var sessionCountBefore = await _db.Context.ClassSessions.CountAsync();
             _db.Context.ChangeTracker.Clear();
 
@@ -3580,7 +3585,7 @@ namespace iucs.meettomanage.tests
         public async Task ReconcileHolidays_CancelsSessionsOnAnExistingHoliday_AndUndoesOldCarryForwards()
         {
             var (_, _, session) = await SeedBatchWithSessionAsync(totalSessions: 2);
-            var holidayDate = DateOnly.FromDateTime(session.ScheduledStartAtUtc);
+            var holidayDate = LocalHolidayDate(session.ScheduledStartAtUtc);
             _db.Context.Holidays.Add(new Holiday { Date = holidayDate, Name = "Imported-over holiday" });
 
             // An old-rule shifted copy: original cancelled "carried forward", replacement the next day.
@@ -3615,7 +3620,7 @@ namespace iucs.meettomanage.tests
         public async Task ReconcileHolidays_CancelsAScheduledSessionStillOnAHoliday()
         {
             var (_, _, session) = await SeedBatchWithSessionAsync(totalSessions: 2);
-            _db.Context.Holidays.Add(new Holiday { Date = DateOnly.FromDateTime(session.ScheduledStartAtUtc), Name = "Holiday" });
+            _db.Context.Holidays.Add(new Holiday { Date = LocalHolidayDate(session.ScheduledStartAtUtc), Name = "Holiday" });
             await _db.Context.SaveChangesAsync();
             _db.Context.ChangeTracker.Clear();
 
