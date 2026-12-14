@@ -30,6 +30,27 @@ public sealed class PlatformTenantConfigurationController(MasterDbContext master
         return await operation(scope.ServiceProvider);
     }
 
+    // ---- File storage (per tenant, operated from the platform tenant page) -------------------------------------------
+    // Reuses the academy-side StorageController's logic inside the selected tenant's own scope, so the platform page and
+    // the old Admin > Settings card can never disagree about the rules (mounted-folder guard, S3-configured guard, audit).
+
+    private static IActionResult Unwrap<T>(ActionResult<T> result) => result.Result ?? new OkObjectResult(result.Value);
+
+    private Task<IActionResult> InStorage(Guid tenantId, Func<StorageController, Task<IActionResult>> action, CancellationToken ct) =>
+        InTenant(tenantId, sp => action(ActivatorUtilities.CreateInstance<StorageController>(sp)), ct);
+
+    [HttpGet("storage")]
+    public Task<IActionResult> StorageStatus(Guid tenantId, CancellationToken ct) =>
+        InStorage(tenantId, async c => Unwrap(await c.Status(ct)), ct);
+
+    [HttpPut("storage/provider")]
+    public Task<IActionResult> SetStorageProvider(Guid tenantId, StorageController.SetProviderRequest request, CancellationToken ct) =>
+        InStorage(tenantId, async c => Unwrap(await c.SetProvider(request, ct)), ct);
+
+    [HttpPost("storage/sync")]
+    public Task<IActionResult> StartStorageSync(Guid tenantId, StorageController.StartSyncRequest request, CancellationToken ct) =>
+        InStorage(tenantId, c => Task.FromResult(Unwrap(c.Sync(request))), ct);
+
     [HttpGet("configuration")]
     public async Task<IActionResult> Configuration(Guid tenantId, CancellationToken ct) =>
         Ok(await InTenant(tenantId, sp => sp.GetRequiredService<ISettingsService>().GetAllAsync(ct), ct));
@@ -227,6 +248,34 @@ public sealed class PlatformTenantConfigurationController(MasterDbContext master
     [HttpPut("integrations/{integrationId:guid}")]
     public async Task<IActionResult> UpdateIntegration(Guid tenantId, Guid integrationId, SaveIntegrationRequest request, CancellationToken ct) =>
         Ok(await InTenant(tenantId, sp => sp.GetRequiredService<IIntegrationService>().UpdateAsync(integrationId, request, ct), ct));
+
+    // The operator manages a client's integrations on its behalf, so the academy-side plan-feature gate (WhatsApp, payment
+    // gateway) does not apply here, same as UpdateIntegration above.
+    [HttpPost("integrations")]
+    public async Task<IActionResult> CreateIntegration(Guid tenantId, SaveIntegrationRequest request, CancellationToken ct) =>
+        Ok(await InTenant(tenantId, sp => sp.GetRequiredService<IIntegrationService>().CreateAsync(request, ct), ct));
+
+    [HttpDelete("integrations/{integrationId:guid}")]
+    public async Task<IActionResult> DeleteIntegration(Guid tenantId, Guid integrationId, CancellationToken ct)
+    {
+        await InTenant(tenantId, async sp => { await sp.GetRequiredService<IIntegrationService>().DeleteAsync(integrationId, ct); return true; }, ct);
+        return NoContent();
+    }
+
+    public sealed class TestEmailRequest
+    {
+        [System.ComponentModel.DataAnnotations.Required, System.ComponentModel.DataAnnotations.EmailAddress] public string To { get; set; } = null!;
+    }
+
+    /// <summary>Sends a real test email through the selected client's own mail setup and reports exactly what is wrong.</summary>
+    [HttpPost("integrations/email/test")]
+    public async Task<IActionResult> SendTestEmail(Guid tenantId, TestEmailRequest request, CancellationToken ct) =>
+        Ok(await InTenant(tenantId, async sp =>
+        {
+            var to = request.To.Trim();
+            var problem = await sp.GetRequiredService<SmtpEmailSender>().SendTestAsync(to, ct);
+            return new { ok = problem is null, message = problem ?? $"Test email sent to {to}. Check that inbox (and its spam folder)." };
+        }, ct));
 
     [HttpGet("menus")]
     public async Task<IActionResult> Menus(Guid tenantId, [FromQuery] string? portal, CancellationToken ct) =>

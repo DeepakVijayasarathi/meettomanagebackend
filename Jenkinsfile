@@ -138,6 +138,9 @@ pipeline {
                       -e Jwt__SigningKey="\${JWT_SIGNING_KEY}" \
                       -p 2200:8080 \
                       --restart unless-stopped \
+                      -v meettomanage_uploads:/app/uploads \
+                      -e Storage__Provider=Local \
+                      -e Storage__LocalPath=/app/uploads \
                       -e ASPNETCORE_ENVIRONMENT=Production \
                       -e ASPNETCORE_URLS=http://+:8080 \
                       -e RELEASE_VERSION="${RELEASE_VERSION}" \

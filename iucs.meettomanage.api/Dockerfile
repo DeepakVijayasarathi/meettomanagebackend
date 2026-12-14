@@ -46,6 +46,11 @@ ENV GIT_COMMIT=$GIT_COMMIT
 LABEL org.opencontainers.image.version=$RELEASE_VERSION
 LABEL org.opencontainers.image.revision=$GIT_COMMIT
 WORKDIR /app
+# Folder for locally stored uploads. Created here, owned by the non-root app user, so a Docker volume
+# mounted on it (-v ...:/app/uploads) is initialised writable instead of root-only.
+USER root
+RUN mkdir -p /app/uploads && chown $APP_UID:$APP_UID /app/uploads
+USER $APP_UID
 COPY --from=publish /app/publish .
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 CMD curl --fail --silent http://127.0.0.1:8080/health/ready >/dev/null || exit 1
 ENTRYPOINT ["dotnet", "iucs.meettomanage.api.dll"]
