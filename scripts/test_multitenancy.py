@@ -6,6 +6,7 @@ Never reads app connection strings or touches the operator's existing databases.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 import base64
 import json
 import os
@@ -20,11 +21,45 @@ from urllib.request import Request, urlopen
 import uuid
 
 
+@contextmanager
+def postgres_cluster(pg_bin, existing_port):
+    if existing_port is not None:
+        yield existing_port
+        return
+
+    def executable(name):
+        return str(Path(pg_bin) / (f"{name}.exe" if os.name == "nt" else name))
+    with tempfile.TemporaryDirectory(prefix="mtm-tenant-pg-") as directory:
+        data = str(Path(directory) / "data")
+        log = str(Path(directory) / "postgres.log")
+        # Use loopback only and a disposable cluster. No app or operator database is reused.
+        subprocess.run([executable("initdb"), "-D", data, "-U", "postgres",
+                        "--auth=trust", "--no-locale", "--encoding=UTF8"], check=True, stdout=subprocess.DEVNULL)
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        control = [executable("pg_ctl"), "-D", data]
+        subprocess.run([*control, "-l", log, "-o", f"-h 127.0.0.1 -p {port}", "-w", "start"], check=True)
+        try:
+            yield port
+        finally:
+            subprocess.run([*control, "-m", "fast", "-w", "stop"], check=True)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--pg-bin", required=True)
-    parser.add_argument("--pg-port", required=True, type=int)
+    postgres = parser.add_mutually_exclusive_group(required=True)
+    postgres.add_argument("--pg-port", type=int)
+    postgres.add_argument("--temporary-postgres", action="store_true")
+    parser.add_argument("--browser-only", action="store_true",
+                        help="Provision two scratch academies and run the Playwright isolation journey.")
     args = parser.parse_args()
+    with postgres_cluster(args.pg_bin, args.pg_port) as port:
+        run_checks(args, port)
+
+
+def run_checks(args, pg_port):
     root = Path(__file__).resolve().parents[1]
     api = root / "iucs.meettomanage.api"
     dll = api / "bin/Debug/net9.0/iucs.meettomanage.api.dll"
@@ -35,7 +70,7 @@ def main():
     checks = 0
 
     def sql(database, command):
-        result = subprocess.run([psql, "-X", "-h", "127.0.0.1", "-p", str(args.pg_port),
+        result = subprocess.run([psql, "-X", "-h", "127.0.0.1", "-p", str(pg_port),
                                  "-U", "postgres", "-d", database, "-At", "-v", "ON_ERROR_STOP=1", "-c", command],
                                 capture_output=True, text=True, check=True)
         return result.stdout.strip()
@@ -55,7 +90,10 @@ def main():
         password = "Integration-only-platform-password"
         password_hash = subprocess.run(["dotnet", str(dll), "platform-password-hash"],
                                        input=password + "\n", capture_output=True, text=True, check=True).stdout.strip()
-        server = f"Host=127.0.0.1;Port={args.pg_port};Username=postgres;Database=postgres;Maximum Pool Size=10"
+        server = f"Host=127.0.0.1;Port={pg_port};Username=postgres;Database=postgres;Maximum Pool Size=10"
+        if os.environ.get("PGPASSWORD"):
+            pg_password = os.environ["PGPASSWORD"].replace('"', '""')
+            server += f';Password="{pg_password}"'
         env = os.environ.copy()
         env.update({
             "ASPNETCORE_ENVIRONMENT": "Development", "DOTNET_ENVIRONMENT": "Development",
@@ -109,6 +147,34 @@ def main():
             expect(status == 200 and tenant["status"] == "Active", f"Provisioning {code} failed: {status} {tenant}")
             tenants.append(tenant)
         expect(len(sql(master, 'SELECT "DatabaseName" FROM tenants').splitlines()) == 2, "Two databases not registered")
+        if args.browser_only:
+            web = root.parent / "meettomanage"
+            browser_env = {**os.environ, "E2E_TENANT_API_ORIGIN": base}
+            browser_env.pop("PGPASSWORD", None)
+            for index, tenant in enumerate(tenants, start=1):
+                code = tenant["code"]
+                status, admin = request(f"/t/{code}/api/auth/login", method="POST",
+                                        body={"email": f"{code}@example.test", "pin": "4821"})
+                expect(status == 200, f"Could not sign in for {code} fixture setup")
+                browser_env[f"E2E_TENANT_{index}_ADMIN_TOKEN"] = admin["accessToken"]
+                for role in ("Teacher", "Parent"):
+                    status, user = request(f"/t/{code}/api/users", admin["accessToken"], "POST", {
+                        "email": f"{code}-{role.lower()}@example.test",
+                        "firstName": f"Isolation {role}",
+                        "lastName": str(index),
+                        "role": role,
+                        "timeZoneId": "UTC",
+                    })
+                    expect(status == 201, f"Could not provision {role} in {code}: {status}")
+                    status, pin = request(f"/t/{code}/api/users/{user['id']}/pin", admin["accessToken"])
+                    expect(status == 200, f"Could not retrieve the scratch {role} PIN in {code}")
+                    browser_env[f"E2E_TENANT_{index}_{role.upper()}_PIN"] = pin["pin"]
+            subprocess.run(
+                ["node", "node_modules/@playwright/test/cli.js", "test",
+                 "tenant-isolation.spec.ts", "--grep", "isolated PostgreSQL"],
+                cwd=web, env=browser_env, check=True,
+            )
+            return
 
         tokens, users = [], []
         for tenant in tenants:
