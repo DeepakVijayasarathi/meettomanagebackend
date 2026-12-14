@@ -521,8 +521,14 @@ public sealed class SaasSubscriptionService(IDbContextFactory<MasterDbContext> f
         {
             new() { Description = $"{price.Plan.Name} plan ({interval}) renewal", Quantity = 1, UnitAmount = price.Amount, Amount = price.Amount },
         };
-        var invoice = await BuildInvoiceAsync(db, tenant, sub, lines, start, SaasRules.AddInterval(start, price.BillingInterval), start, price, ct);
-        AddEvent(db, sub, "invoice_issued", $"{invoice.InvoiceNumber} renewal {invoice.Currency} {invoice.Total}", "system");
+        // Renewals keep the commercial terms the customer last paid under (discount and GST), as long as the plan price is
+        // unchanged: a scheduled move to a different price starts at that price's list terms.
+        var last = await db.PlatformInvoices.AsNoTracking()
+            .Where(x => x.SubscriptionId == sub.Id && x.Status == PlatformInvoiceStatus.Paid && x.TargetPlanPriceId == price.Id)
+            .OrderByDescending(x => x.IssuedAtUtc).FirstOrDefaultAsync(ct);
+        var invoice = await BuildInvoiceAsync(db, tenant, sub, lines, start, SaasRules.AddInterval(start, price.BillingInterval), start, price, ct,
+            InvoiceTerms.CarriedOver(last));
+        AddEvent(db, sub, "invoice_issued", $"{invoice.InvoiceNumber} renewal {invoice.Currency} {invoice.Total}{InvoiceTermsNote(invoice)}", "system");
         await db.SaveChangesAsync(ct);
         await AttachPaymentLinkAsync(db, invoice, tenant, ct);
         await db.SaveChangesAsync(ct);
@@ -681,4 +687,10 @@ public sealed class SaasSubscriptionService(IDbContextFactory<MasterDbContext> f
 public sealed record InvoiceTerms(string? DiscountType, decimal DiscountValue, bool ApplyGst)
 {
     public static readonly InvoiceTerms Standard = new(null, 0m, true);
+
+    /// <summary>The terms of the invoice a renewal follows: same discount (a percentage stays a percentage) and same GST choice.</summary>
+    public static InvoiceTerms CarriedOver(PlatformInvoice? last) => last is null ? Standard
+        : new(last.DiscountAmount > 0m ? last.DiscountType : null,
+            last.DiscountType == "Percent" ? last.DiscountPercent : last.DiscountAmount,
+            last.TaxRatePercent > 0m);
 }

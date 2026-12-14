@@ -130,4 +130,15 @@ public class GstRulesTests
     [InlineData(0, "INR", "Indian Rupees Zero Only")]
     public void AmountInWordsUsesIndianGrouping(double amount, string currency, string expected) =>
         Assert.Equal(expected, PlatformInvoicePdf.AmountInWords((decimal)amount, currency));
+
+    [Fact]
+    public void RenewalCarriesTheLastInvoicesDiscountAndGstChoice()
+    {
+        Assert.Equal(InvoiceTerms.Standard, InvoiceTerms.CarriedOver(null));
+        Assert.Equal(new InvoiceTerms("Percent", 10m, true),
+            InvoiceTerms.CarriedOver(new PlatformInvoice { DiscountType = "Percent", DiscountPercent = 10m, DiscountAmount = 300m, TaxRatePercent = 18m }));
+        Assert.Equal(new InvoiceTerms("Amount", 250m, false),
+            InvoiceTerms.CarriedOver(new PlatformInvoice { DiscountType = "Amount", DiscountAmount = 250m, TaxRatePercent = 0m }));
+        Assert.Equal(new InvoiceTerms(null, 0m, true), InvoiceTerms.CarriedOver(new PlatformInvoice { TaxRatePercent = 18m }));
+    }
 }
