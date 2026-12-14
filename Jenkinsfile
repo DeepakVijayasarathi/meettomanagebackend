@@ -130,6 +130,11 @@ pipeline {
                   string(credentialsId: 'meettomanage-ssh-password-server0', variable: 'SSH_PASS_0'),
                   string(credentialsId: 'meettomanage-platform-admin-hash',  variable: 'PLATFORM_ADMIN_HASH'),
               ] + optionalCredentials) {
+                // The API runs as the image's non-root 'app' user (uid 1654) but a named volume is created root-owned,
+                // so Storage__Provider=Local and the QA test-run store failed with 'Access to the path /app/uploads is denied'.
+                // Hand the volume to the app user before the container starts. Idempotent and touches only this volume.
+                sh "docker run --rm --user root --entrypoint chown -v meettomanage_uploads:/app/uploads ${IMAGE_NAME}:${RELEASE_VERSION} -R 1654:1654 /app/uploads || true"
+
                 // Secrets are escaped so the shell (not Groovy) expands them and Jenkins masks them.
                 sh """
                     docker run -d \
@@ -138,6 +143,9 @@ pipeline {
                       -e Jwt__SigningKey="\${JWT_SIGNING_KEY}" \
                       -p 2200:8080 \
                       --restart unless-stopped \
+                      -v meettomanage_uploads:/app/uploads \
+                      -e Storage__Provider=Local \
+                      -e Storage__LocalPath=/app/uploads \
                       -e ASPNETCORE_ENVIRONMENT=Production \
                       -e ASPNETCORE_URLS=http://+:8080 \
                       -e RELEASE_VERSION="${RELEASE_VERSION}" \

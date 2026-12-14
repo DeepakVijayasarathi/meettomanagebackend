@@ -45,3 +45,7 @@ The live Playwright suite (`meettomanage/e2e-live`) is tagged by QA level, and t
 
 Run and record a level (test tenant only; the suite creates `QA-TEST` data and removes it):
 `node scripts/qa-run.mjs --only live --level smoke --submit` (needs `QA_ADMIN_EMAIL`, `QA_ADMIN_PIN`, and for `--submit` `QA_API_URL`, `QA_PLATFORM_EMAIL`, `QA_PLATFORM_PASSWORD`). Omit `--level` to run all three. `@maintenance` tests (data cleanup) are never counted as cases.
+
+### Buttons on the QA Monitor
+- **Run smoke now** runs in the API (`POST /api/platform/test-runs/smoke`): anonymous, read-only GET checks of the API, access protection and public pages. One run at a time, 10-second cooldown.
+- **Run <level> in browser** starts the Jenkins job `meettomanageQA` (`Jenkinsfile.qa`, web repo) through `POST /api/platform/test-runs/browser/{smoke|regression|uat}`; `GET .../browser/status` reports queued / running / last result. The job submits its own results. Configure with `QaRunner__JenkinsUrl`, `QaRunner__User`, `QaRunner__ApiToken` (and optionally `QaRunner__Job`) as environment variables; setup steps are in the web repo's `Docs/QA_MONITOR_SETUP.md`. Without them the browser buttons are disabled with an explanation.
