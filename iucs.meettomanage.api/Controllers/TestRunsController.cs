@@ -41,11 +41,26 @@ public sealed class TestRunsController(TestRunStore store, SmokeRunner smoke, Je
         {
             if (DateTime.UtcNow - _lastSmokeUtc < TimeSpan.FromSeconds(10))
                 return StatusCode(StatusCodes.Status429TooManyRequests, new ProblemDetails { Title = "Too many runs", Detail = "Wait a few seconds before running smoke again." });
-            var run = await smoke.RunAsync(ct);
-            _lastSmokeUtc = DateTime.UtcNow;
-            return Ok(run);
+            try
+            {
+                var run = await smoke.RunAsync(ct);
+                _lastSmokeUtc = DateTime.UtcNow;
+                return Ok(run);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return CannotSave(ex); }
         }
         finally { SmokeGate.Release(); }
+    }
+
+    /// <summary>A readable answer (not a bare 500) when the results folder is not writable, which is a deployment problem.</summary>
+    private ObjectResult CannotSave(Exception ex)
+    {
+        HttpContext?.RequestServices.GetService<ILogger<TestRunsController>>()?.LogError(ex, "Test run results could not be saved");
+        return StatusCode(StatusCodes.Status503ServiceUnavailable, new ProblemDetails
+        {
+            Title = "Test results cannot be saved",
+            Detail = "The server cannot write to its test-run folder (the uploads volume must be owned by the app user, uid 1654). The checks themselves ran, but nothing was recorded.",
+        });
     }
 
     [HttpGet]
@@ -57,7 +72,11 @@ public sealed class TestRunsController(TestRunStore store, SmokeRunner smoke, Je
     [HttpPost, RequestSizeLimit(5 * 1024 * 1024)]
     public IActionResult Submit(TestRunInput input)
     {
-        var run = store.Add(input);
-        return CreatedAtAction(nameof(Get), new { id = run.Id }, run);
+        try
+        {
+            var run = store.Add(input);
+            return CreatedAtAction(nameof(Get), new { id = run.Id }, run);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return CannotSave(ex); }
     }
 }

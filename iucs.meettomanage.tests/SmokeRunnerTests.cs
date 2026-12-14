@@ -94,3 +94,28 @@ namespace iucs.meettomanage.tests
         }
     }
 }
+
+namespace iucs.meettomanage.tests
+{
+    public class TestRunsControllerStorageTests : IDisposable
+    {
+        private readonly string _file = Path.Combine(Path.GetTempPath(), "trc-" + Guid.NewGuid().ToString("N"));
+        public void Dispose() { if (File.Exists(_file)) File.Delete(_file); }
+
+        [Fact]
+        public void Submit_returns_a_readable_503_when_the_results_folder_cannot_be_written()
+        {
+            File.WriteAllText(_file, "a file, so a directory can never be created at this path");
+            var store = new TestRunStore(Path.Combine(_file, "runs"));
+            var config = new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build();
+            var controller = new iucs.meettomanage.api.Controllers.TestRunsController(store, new SmokeRunner(null!, config, store), new JenkinsQaRunner(null!, config));
+
+            var input = new TestRunInput { Source = "t", Suites = [new TestSuiteInput { Area = "backend", Module = "m", Total = 1, Passed = 1 }] };
+            var result = Assert.IsAssignableFrom<Microsoft.AspNetCore.Mvc.ObjectResult>(controller.Submit(input));
+
+            Assert.Equal(503, result.StatusCode);
+            var problem = Assert.IsType<Microsoft.AspNetCore.Mvc.ProblemDetails>(result.Value);
+            Assert.Contains("cannot be saved", problem.Title);
+        }
+    }
+}
