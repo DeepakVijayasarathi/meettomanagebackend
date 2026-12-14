@@ -219,6 +219,10 @@ builder.Services.AddTenantWorker<BrowserRecordingRecoveryBackgroundService>(tena
 builder.Services.AddScoped<iucs.meettomanage.api.Saas.RecordingQuota>();
 builder.Services.AddSingleton<iucs.meettomanage.api.Saas.StatusPageSettingsService>();
 builder.Services.AddSingleton<iucs.meettomanage.api.Saas.PlatformMonitoringSettingsService>();
+builder.Services.AddSingleton<iucs.meettomanage.api.Saas.PlatformBackupSettingsService>();
+// Backup-service calls carry an API key: never follow redirects, which would forward it elsewhere.
+builder.Services.AddHttpClient("DbBackup", client => { client.Timeout = TimeSpan.FromSeconds(30); client.MaxResponseContentBufferSize = 5 * 1024 * 1024; })
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false });
 builder.Services.AddScoped<iucs.meettomanage.api.Saas.PlatformInfrastructureMonitor>();
 // Lead lifecycle automation: demo reminders, lead-to-account matching and high-intent alerts.
 builder.Services.AddScoped<iucs.meettomanage.api.Marketing.LeadAutomationService>();
