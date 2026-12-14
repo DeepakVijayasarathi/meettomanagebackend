@@ -80,10 +80,10 @@ public sealed class SaasSubscriptionService(IDbContextFactory<MasterDbContext> f
 
     /// <summary>Operator assignment. mode: "trial", "complimentary" (no billing) or "invoice" (customer must pay).</summary>
     public async Task<PlanChangeResult> AssignAsync(Guid tenantId, string mode, string? planCode, Guid? planPriceId, int? trialDays,
-        string actor, CancellationToken ct)
+        string actor, CancellationToken ct, InvoiceTerms? terms = null)
     {
         if (mode == "invoice")
-            return await ChangePlanAsync(tenantId, planPriceId ?? throw new DomainValidationException("Choose a plan price."), actor, true, ct);
+            return await ChangePlanAsync(tenantId, planPriceId ?? throw new DomainValidationException("Choose a plan price."), actor, true, ct, terms);
 
         await using var db = await factory.CreateDbContextAsync(ct);
         var sub = await RequireSubscriptionAsync(db, tenantId, ct);
@@ -136,7 +136,8 @@ public sealed class SaasSubscriptionService(IDbContextFactory<MasterDbContext> f
     /// Buy, upgrade or downgrade. Upgrades and first purchases produce an invoice (new price less credit for unused time)
     /// that activates on payment; downgrades are scheduled for the next renewal after checking current usage fits.
     /// </summary>
-    public async Task<PlanChangeResult> ChangePlanAsync(Guid tenantId, Guid planPriceId, string actor, bool isOperator, CancellationToken ct)
+    public async Task<PlanChangeResult> ChangePlanAsync(Guid tenantId, Guid planPriceId, string actor, bool isOperator, CancellationToken ct,
+        InvoiceTerms? terms = null)
     {
         await using var db = await factory.CreateDbContextAsync(ct);
         var price = await db.PlanPrices.Include(x => x.Plan).ThenInclude(x => x.Entitlements)
@@ -206,8 +207,8 @@ public sealed class SaasSubscriptionService(IDbContextFactory<MasterDbContext> f
         // A new purchase replaces any other unpaid invoice (it would otherwise be payable twice).
         await VoidOpenInvoicesAsync(db, tenantId, ct);
         var invoice = await BuildInvoiceAsync(db, tenant, sub, lines, now, SaasRules.AddInterval(now, price.BillingInterval),
-            now.AddDays(Options.InvoiceLeadDays), price, ct);
-        AddEvent(db, sub, "invoice_issued", $"{invoice.InvoiceNumber} {invoice.Currency} {invoice.Total} for {price.Plan.Code}", actor);
+            now.AddDays(Options.InvoiceLeadDays), price, ct, terms);
+        AddEvent(db, sub, "invoice_issued", $"{invoice.InvoiceNumber} {invoice.Currency} {invoice.Total}{InvoiceTermsNote(invoice)} for {price.Plan.Code}", actor);
         await db.SaveChangesAsync(ct);
 
         if (invoice.Total <= 0)
@@ -572,27 +573,86 @@ public sealed class SaasSubscriptionService(IDbContextFactory<MasterDbContext> f
         await db.PlatformInvoices.Where(x => x.TenantId == tenantId && x.Status == PlatformInvoiceStatus.Open)
             .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, PlatformInvoiceStatus.Void), ct);
 
-    private async Task<PlatformInvoice> BuildInvoiceAsync(MasterDbContext db, Tenant tenant, TenantSubscription sub,
-        List<PlatformInvoiceLine> lines, DateTime periodStart, DateTime periodEnd, DateTime due, PlanPrice target, CancellationToken ct)
+    /// <summary>
+    /// Sets the discount, GST and total of <paramref name="invoice"/> from its lines and <paramref name="terms"/>. Shared by
+    /// issuing and by adjusting an open invoice, so both always produce the same break-up.
+    /// </summary>
+    private void ApplyTerms(PlatformInvoice invoice, InvoiceTerms terms, TenantBillingProfile? profile)
     {
-        var subtotal = SaasRules.Round(lines.Sum(x => x.Amount));
-        var tax = SaasRules.TaxFor(Math.Max(0m, subtotal), Options.TaxRatePercent);
+        var lines = invoice.Lines;
+        var subtotal = Math.Max(0m, SaasRules.Round(lines.Sum(x => x.Amount)));
+        // The discount comes off the plan charge only (never off a credit line) and can't take the invoice below zero.
+        var discountBasis = Math.Min(subtotal, lines.Where(x => x.Amount > 0m).Sum(x => x.Amount));
+        decimal discount;
+        try { discount = SaasRules.DiscountFor(discountBasis, terms.DiscountType, terms.DiscountValue); }
+        catch (ArgumentOutOfRangeException ex) { throw new DomainValidationException(ex.Message.Split('\n')[0].Trim()); }
+        var discountType = discount > 0m ? (terms.DiscountType!.Equals("Percent", StringComparison.OrdinalIgnoreCase) ? "Percent" : "Amount") : null;
+        var taxable = subtotal - discount;
+        var taxRate = terms.ApplyGst ? Options.TaxRatePercent : 0m;
+        var tax = SaasRules.TaxFor(taxable, taxRate);
+        var split = GstRules.Split(tax, GstRules.StateCodeFromGstin(Options.SellerGstin.Trim().ToUpperInvariant()), profile?.Gstin, profile?.State);
+        invoice.Subtotal = subtotal; invoice.TaxRatePercent = taxRate; invoice.TaxAmount = tax;
+        invoice.DiscountType = discountType; invoice.DiscountPercent = discountType == "Percent" ? terms.DiscountValue : 0m; invoice.DiscountAmount = discount;
+        invoice.PlaceOfSupply = split.PlaceOfSupply; invoice.CgstAmount = split.Cgst; invoice.SgstAmount = split.Sgst; invoice.IgstAmount = split.Igst;
+        invoice.Total = taxable + tax;
+    }
+
+    /// <summary>
+    /// Changes the discount and/or GST of an invoice that is still open. The new terms replace the old ones (they do not stack)
+    /// and are applied to the original line items. Paid and void invoices are final.
+    /// </summary>
+    public async Task<PlatformInvoice> AdjustInvoiceAsync(Guid invoiceId, InvoiceTerms terms, string actor, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct);
+        var invoice = await db.PlatformInvoices.Include(x => x.Lines).SingleOrDefaultAsync(x => x.Id == invoiceId, ct)
+            ?? throw new NotFoundException("Invoice", invoiceId);
+        if (invoice.Status != PlatformInvoiceStatus.Open) throw new ConflictException("Only open invoices can be adjusted.");
+        var before = invoice.Total;
+        var profile = await db.TenantBillingProfiles.AsNoTracking().FirstOrDefaultAsync(x => x.TenantId == invoice.TenantId, ct);
+        ApplyTerms(invoice, terms, profile);
+
+        var changed = invoice.Total != before;
+        if (changed && !string.IsNullOrWhiteSpace(invoice.PaymentUrl))
+        {
+            // A payment link carries the old amount. Drop it and ask the gateway for one that matches (Manual has none).
+            // The old link is not cancelled at the gateway, so tell the customer to use the new one.
+            invoice.PaymentUrl = null; invoice.GatewayOrderRef = null;
+            var tenant = await db.Tenants.AsNoTracking().SingleAsync(x => x.Id == invoice.TenantId, ct);
+            await AttachPaymentLinkAsync(db, invoice, tenant, ct);
+        }
+        var sub = await db.TenantSubscriptions.SingleOrDefaultAsync(x => x.TenantId == invoice.TenantId, ct);
+        if (sub is not null)
+            AddEvent(db, sub, "invoice_adjusted", $"{invoice.InvoiceNumber} {invoice.Currency} {before:N2} to {invoice.Total:N2}{InvoiceTermsNote(invoice)}", actor);
+        await db.SaveChangesAsync(ct);
+
+        if (invoice.Total <= 0m) await ApplyPaymentAsync(invoice.Id, "credit", null, null, actor, ct);
+        return invoice;
+    }
+
+    private static string InvoiceTermsNote(PlatformInvoice invoice)
+    {
+        var note = invoice.DiscountAmount > 0m ? $" after {invoice.DiscountAmount:N2} discount" : "";
+        return invoice.TaxRatePercent <= 0m ? note + ", without GST" : note;
+    }
+
+    private async Task<PlatformInvoice> BuildInvoiceAsync(MasterDbContext db, Tenant tenant, TenantSubscription sub,
+        List<PlatformInvoiceLine> lines, DateTime periodStart, DateTime periodEnd, DateTime due, PlanPrice target, CancellationToken ct,
+        InvoiceTerms? terms = null)
+    {
         var seq = await db.Database.SqlQueryRaw<long>("SELECT nextval('platform_invoice_number_seq') AS \"Value\"").SingleAsync(ct);
         var profile = await db.TenantBillingProfiles.AsNoTracking().FirstOrDefaultAsync(x => x.TenantId == tenant.Id, ct);
         var sellerGstin = Options.SellerGstin.Trim().ToUpperInvariant();
-        var split = GstRules.Split(tax, GstRules.StateCodeFromGstin(sellerGstin), profile?.Gstin, profile?.State);
         var invoice = new PlatformInvoice
         {
             SellerGstin = GstRules.LooksLikeGstin(sellerGstin) ? sellerGstin : null,
             BuyerGstin = GstRules.LooksLikeGstin(profile?.Gstin) ? profile!.Gstin!.Trim().ToUpperInvariant() : null,
             SacCode = string.IsNullOrWhiteSpace(Options.SacCode) ? null : Options.SacCode.Trim(),
-            PlaceOfSupply = split.PlaceOfSupply, CgstAmount = split.Cgst, SgstAmount = split.Sgst, IgstAmount = split.Igst,
             InvoiceNumber = $"{Options.InvoicePrefix}-{DateTime.UtcNow:yyyy}-{seq:D6}",
             TenantId = tenant.Id, SubscriptionId = sub.Id, PeriodStartUtc = periodStart, PeriodEndUtc = periodEnd,
-            Subtotal = Math.Max(0m, subtotal), TaxRatePercent = Options.TaxRatePercent, TaxAmount = tax,
-            Total = Math.Max(0m, subtotal) + tax, Currency = target.Currency, DueAtUtc = due, TargetPlanPriceId = target.Id,
+            Currency = target.Currency, DueAtUtc = due, TargetPlanPriceId = target.Id,
             Lines = lines,
         };
+        ApplyTerms(invoice, terms ?? InvoiceTerms.Standard, profile);
         db.PlatformInvoices.Add(invoice);
         return invoice;
     }
@@ -612,4 +672,13 @@ public sealed class SaasSubscriptionService(IDbContextFactory<MasterDbContext> f
             logger.LogWarning(ex, "Payment link for invoice {Invoice} could not be created; it can be requested again.", invoice.InvoiceNumber);
         }
     }
+}
+
+/// <summary>Commercial terms an operator can set on the invoice for a plan assignment.</summary>
+/// <param name="DiscountType">"Percent", "Amount" or null for no discount.</param>
+/// <param name="DiscountValue">A percentage (0-100) or a currency amount, per <paramref name="DiscountType"/>.</param>
+/// <param name="ApplyGst">False issues the invoice without GST.</param>
+public sealed record InvoiceTerms(string? DiscountType, decimal DiscountValue, bool ApplyGst)
+{
+    public static readonly InvoiceTerms Standard = new(null, 0m, true);
 }

@@ -95,4 +95,39 @@ public class GstRulesTests
         Assert.True(pdf.Length > 1000);
         Assert.Equal("%PDF", System.Text.Encoding.ASCII.GetString(pdf, 0, 4));
     }
+
+    [Fact]
+    public void InvoicePdfRendersDiscountedAndGstFreeInvoices()
+    {
+        var (invoice, tenant) = Sample(0, 0, 0);
+        invoice.DiscountType = "Percent"; invoice.DiscountPercent = 10m; invoice.DiscountAmount = 300m;
+        invoice.TaxRatePercent = 0m; invoice.TaxAmount = 0m; invoice.Total = 2700m;
+        var pdf = PlatformInvoicePdf.Render(invoice, tenant, null, new SaasOptions { SellerLegalName = "Example Pvt Ltd" });
+        Assert.Equal("%PDF", System.Text.Encoding.ASCII.GetString(pdf, 0, 4));
+    }
+
+    [Theory]
+    [InlineData(1000, "Percent", 10, 100)]
+    [InlineData(1000, "percent", 100, 1000)]
+    [InlineData(1000, "Amount", 250.5, 250.5)]
+    [InlineData(1000, "Amount", 5000, 1000)]
+    [InlineData(1000, null, 10, 0)]
+    [InlineData(1000, "Percent", 0, 0)]
+    [InlineData(0, "Percent", 10, 0)]
+    public void DiscountIsComputedAndCappedAtTheBasis(double basis, string? type, double value, double expected) =>
+        Assert.Equal((decimal)expected, SaasRules.DiscountFor((decimal)basis, type, (decimal)value));
+
+    [Theory]
+    [InlineData("Percent", 101)]
+    [InlineData("Amount", -1)]
+    [InlineData("Bogus", 5)]
+    public void InvalidDiscountIsRejected(string type, double value) =>
+        Assert.Throws<ArgumentOutOfRangeException>(() => SaasRules.DiscountFor(1000m, type, (decimal)value));
+
+    [Theory]
+    [InlineData(4128.82, "INR", "Indian Rupees Four Thousand One Hundred Twenty Eight and Eighty Two Paise Only")]
+    [InlineData(100000, "INR", "Indian Rupees One Lakh Only")]
+    [InlineData(0, "INR", "Indian Rupees Zero Only")]
+    public void AmountInWordsUsesIndianGrouping(double amount, string currency, string expected) =>
+        Assert.Equal(expected, PlatformInvoicePdf.AmountInWords((decimal)amount, currency));
 }

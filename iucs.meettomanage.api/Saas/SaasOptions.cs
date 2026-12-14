@@ -25,7 +25,7 @@ public sealed class SaasOptions
     /// <summary>The platform's own GSTIN. Required for a valid GST tax invoice; the supplier state is read from it.</summary>
     public string SellerGstin { get; set; } = "";
     /// <summary>Name and address printed as the supplier on every invoice.</summary>
-    public string SellerLegalName { get; set; } = "";
+    public string SellerLegalName { get; set; } = "Infinity Uniquers";
     public string SellerAddress { get; set; } = "";
     /// <summary>Service accounting code printed per line. Confirm the right code with your CA before going live.</summary>
     public string SacCode { get; set; } = "998431";

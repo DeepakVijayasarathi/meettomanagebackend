@@ -21,6 +21,23 @@ public static class SaasRules
 
     public static decimal Round(decimal value) => Math.Round(value, 2, MidpointRounding.AwayFromZero);
 
+    /// <summary>
+    /// The discount in currency for <paramref name="type"/> ("Percent" or "Amount"; anything else means none), never more
+    /// than <paramref name="basis"/>. Throws <see cref="ArgumentOutOfRangeException"/> for a negative value or a percentage above 100.
+    /// </summary>
+    public static decimal DiscountFor(decimal basis, string? type, decimal value)
+    {
+        if (string.IsNullOrWhiteSpace(type) || value == 0m || basis <= 0m) return 0m;
+        if (value < 0m) throw new ArgumentOutOfRangeException(nameof(value), "A discount cannot be negative.");
+        if (type.Equals("Percent", StringComparison.OrdinalIgnoreCase))
+        {
+            if (value > 100m) throw new ArgumentOutOfRangeException(nameof(value), "A percentage discount cannot exceed 100.");
+            return Round(basis * value / 100m);
+        }
+        if (type.Equals("Amount", StringComparison.OrdinalIgnoreCase)) return Math.Min(Round(value), Round(basis));
+        throw new ArgumentOutOfRangeException(nameof(type), "Discount type must be Percent or Amount.");
+    }
+
     public static decimal TaxFor(decimal subtotal, decimal ratePercent) => Round(subtotal * ratePercent / 100m);
 
     /// <summary>Value of the unused part of the current period, credited when moving to a higher plan.</summary>

@@ -138,7 +138,7 @@ public sealed class TenantBillingController(MasterDbContext master, TenantContex
             .OrderByDescending(x => x.IssuedAtUtc).Take(100).ToListAsync(ct);
         return Ok(rows.Select(x => new
         {
-            x.Id, x.InvoiceNumber, status = x.Status.ToString(), x.Subtotal, x.TaxAmount, x.Total, x.Currency,
+            x.Id, x.InvoiceNumber, status = x.Status.ToString(), x.Subtotal, x.DiscountType, x.DiscountPercent, x.DiscountAmount, x.TaxRatePercent, x.TaxAmount, x.Total, x.Currency,
             x.IssuedAtUtc, x.DueAtUtc, x.PaidAtUtc, x.PeriodStartUtc, x.PeriodEndUtc, x.PaymentUrl,
         }));
     }

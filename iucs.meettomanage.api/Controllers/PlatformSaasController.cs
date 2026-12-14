@@ -47,6 +47,12 @@ public sealed class AssignPlanRequest
     public string? PlanCode { get; set; }
     public Guid? PlanPriceId { get; set; }
     public int? TrialDays { get; set; }
+    /// <summary>Invoice mode only. "Percent" or "Amount"; omit for no discount.</summary>
+    public string? DiscountType { get; set; }
+    /// <summary>A percentage (0-100) or a currency amount, depending on <see cref="DiscountType"/>.</summary>
+    [Range(0, 100000000)] public decimal DiscountValue { get; set; }
+    /// <summary>Invoice mode only. False issues the invoice without GST.</summary>
+    public bool ApplyGst { get; set; } = true;
 }
 
 public sealed class OverrideInput
@@ -328,7 +334,8 @@ public sealed class PlatformSaasController(MasterDbContext master, SaasSubscript
     {
         await RequireTenantAsync(tenantId, ct);
         await subscriptions.EnsureSubscriptionAsync(tenantId, SaasSeeder.LegacyPlanCode, Actor, ct: ct); // make sure a row exists
-        return Ok(await subscriptions.AssignAsync(tenantId, request.Mode, request.PlanCode, request.PlanPriceId, request.TrialDays, Actor, ct));
+        return Ok(await subscriptions.AssignAsync(tenantId, request.Mode, request.PlanCode, request.PlanPriceId, request.TrialDays, Actor, ct,
+            new InvoiceTerms(request.DiscountType, request.DiscountValue, request.ApplyGst)));
     }
 
     public sealed class ExtendTrialRequest { [Range(1, 365)] public int Days { get; set; } }
@@ -408,7 +415,7 @@ public sealed class PlatformSaasController(MasterDbContext master, SaasSubscript
         return Ok(rows.Select(x => new
         {
             x.Id, x.InvoiceNumber, x.TenantId, tenantName = x.Tenant.Name, tenantCode = x.Tenant.Code, status = x.Status.ToString(),
-            x.Subtotal, x.TaxAmount, x.Total, x.Currency, x.IssuedAtUtc, x.DueAtUtc, x.PaidAtUtc, x.PeriodStartUtc, x.PeriodEndUtc, x.PaymentUrl,
+            x.Subtotal, x.DiscountType, x.DiscountPercent, x.DiscountAmount, x.TaxRatePercent, x.TaxAmount, x.Total, x.Currency, x.IssuedAtUtc, x.DueAtUtc, x.PaidAtUtc, x.PeriodStartUtc, x.PeriodEndUtc, x.PaymentUrl,
             overdue = x.Status == PlatformInvoiceStatus.Open && x.DueAtUtc < DateTime.UtcNow,
         }));
     }
@@ -420,6 +427,22 @@ public sealed class PlatformSaasController(MasterDbContext master, SaasSubscript
     {
         var applied = await subscriptions.ApplyPaymentAsync(id, "manual", request.Reference, null, Actor, ct);
         return applied ? NoContent() : throw new ConflictException("The invoice is already paid.");
+    }
+
+    public sealed class AdjustInvoiceRequest
+    {
+        /// <summary>"Percent", "Amount" or empty to remove the discount.</summary>
+        public string? DiscountType { get; set; }
+        [Range(0, 100000000)] public decimal DiscountValue { get; set; }
+        public bool ApplyGst { get; set; } = true;
+    }
+
+    /// <summary>Sets the discount and GST of an open invoice. The new terms replace any earlier ones.</summary>
+    [HttpPost("invoices/{id:guid}/adjust")]
+    public async Task<IActionResult> Adjust(Guid id, AdjustInvoiceRequest request, CancellationToken ct)
+    {
+        var invoice = await subscriptions.AdjustInvoiceAsync(id, new InvoiceTerms(request.DiscountType, request.DiscountValue, request.ApplyGst), Actor, ct);
+        return Ok(new { invoice.Id, invoice.Subtotal, invoice.DiscountAmount, invoice.TaxAmount, invoice.Total, invoice.PaymentUrl });
     }
 
     [HttpPost("invoices/{id:guid}/void")]
