@@ -125,6 +125,38 @@ public sealed class DiscountTests : IDisposable
         Assert.Equal(1000m, manual.Amount);
     }
 
+    [Fact]
+    public async Task PublicCheck_PreviewsThePrice_WithoutUsingTheCodeUp_AndNeverSaysWhyItFailed()
+    {
+        var plan = new PackagePlan { Name = "Monthly", Price = 2000 };
+        _db.Context.Add(plan);
+        await _db.Context.SaveChangesAsync();
+        await _discounts.CreateAsync(new SaveDiscountCodeRequest { Code = "welcome25", PercentOff = 25, MaxRedemptions = 1 });
+        await _discounts.CreateAsync(new SaveDiscountCodeRequest { Code = "OFF", AmountOff = 300, IsActive = false });
+        await _discounts.CreateAsync(new SaveDiscountCodeRequest { Code = "OLD", PercentOff = 10, ValidUntilUtc = DateTime.UtcNow.AddDays(-1) });
+
+        var ok = await _discounts.PreviewForPlanAsync(" Welcome25 ", plan.Id);
+        Assert.True(ok.Valid);
+        Assert.Equal("WELCOME25", ok.Code);
+        Assert.Equal(2000m, ok.OriginalPrice);
+        Assert.Equal(500m, ok.DiscountAmount);
+        Assert.Equal(1500m, ok.FinalPrice);
+
+        // Read-only: checking again still works and nothing was redeemed.
+        Assert.True((await _discounts.PreviewForPlanAsync("WELCOME25", plan.Id)).Valid);
+        Assert.Equal(0, Assert.Single(await _discounts.ListAsync(), c => c.Code == "WELCOME25").RedemptionCount);
+
+        // Unknown, switched off and expired codes all get the identical answer.
+        var unknown = await _discounts.PreviewForPlanAsync("NOPE", plan.Id);
+        var inactive = await _discounts.PreviewForPlanAsync("OFF", plan.Id);
+        var expired = await _discounts.PreviewForPlanAsync("OLD", plan.Id);
+        Assert.All(new[] { unknown, inactive, expired }, r => { Assert.False(r.Valid); Assert.Equal(2000m, r.FinalPrice); });
+        Assert.Equal(unknown.Message, inactive.Message);
+        Assert.Equal(unknown.Message, expired.Message);
+
+        await Assert.ThrowsAsync<NotFoundException>(() => _discounts.PreviewForPlanAsync("WELCOME25", Guid.NewGuid()));
+    }
+
     private static CreateInvoiceRequest Request(ParentProfile parent, Guid? childId) => new()
     {
         ParentProfileId = parent.Id, ChildId = childId, DepartmentId = WellKnownDepartments.Phonics, Amount = 1000,

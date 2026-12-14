@@ -59,6 +59,44 @@ Active departments (subjects) only, for filtering demo times.
 [ { "id": "9b1c...", "name": "Phonics", "description": "...", "isActive": true } ]
 ```
 
+## Discount codes
+
+### `POST /t/<code>/api/store/discount-codes/check`
+
+Checks a promo code against a course plan and returns the price with the discount. It is **read-only**: it never uses
+the code up. The code is only redeemed when the family's invoice is created. Rate limit: 10 requests per 10 minutes
+per IP.
+
+| Field | Type | Required |
+|---|---|---|
+| `code` | string (≤32), not case sensitive | yes |
+| `packagePlanId` | guid (a plan `id` from `/store/plans`) | yes |
+
+Valid code, response `200`:
+
+```json
+{ "valid": true, "message": null, "code": "WELCOME25", "percentOff": 25.0, "amountOff": null,
+  "originalPrice": 2000.0, "discountAmount": 500.0, "finalPrice": 1500.0 }
+```
+
+Unknown, switched off, expired, fully used or wrong-course codes all return the **same** answer, so codes can't be guessed:
+
+```json
+{ "valid": false, "message": "That code isn't valid or doesn't apply to this course.",
+  "originalPrice": 2000.0, "discountAmount": 0.0, "finalPrice": 2000.0 }
+```
+
+`404` if the plan no longer exists. A family's once-per-family limit can only be checked when their invoice exists, so a
+code that passes here can still be refused at that point.
+
+```bash
+curl -X POST "https://api.meettomanage.cloud/t/owlphonics/api/store/discount-codes/check" \
+  -H "Content-Type: application/json" \
+  -d '{"code":"WELCOME25","packagePlanId":"<plan id>"}'
+```
+
+Codes themselves are created and managed by the academy's admin on the **Discounts** page (`/t/<code>/admin/discounts`).
+
 ## Demo classes
 
 ### `GET /t/<code>/api/store/demo-availability?date=YYYY-MM-DD[&departmentId=<guid>]`
