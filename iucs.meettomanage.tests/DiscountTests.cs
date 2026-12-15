@@ -120,6 +120,26 @@ public sealed class DiscountTests : IDisposable
     }
 
     [Fact]
+    public async Task TheCurrencyIsServedBeforeLogin_AndReachesThePublicStoreList()
+    {
+        var audit = new AuditLogService(_db.UnitOfWork, _db.CurrentUser);
+        var settings = new SettingsService(_db.UnitOfWork, audit);
+        var store = new StoreService(_db.UnitOfWork, audit, null!);
+        _db.Context.Add(new PackagePlan { Name = "Monthly", Price = 49, IsActive = true });
+        await _db.Context.SaveChangesAsync();
+
+        // Nothing saved yet: no public currency row, and the catalogue is in rupees.
+        Assert.DoesNotContain(await settings.GetPublicAsync(), x => x.Key == "org.currency");
+        Assert.Equal("INR", Assert.Single(await store.ListPublicPlansAsync()).Currency);
+
+        await settings.UpsertAsync([new UpdateSettingRequest { Key = "org.currency", Value = "USD", Category = SettingCategory.General, IsPublic = true }]);
+
+        // The browser reads it from the anonymous endpoint, and a client website sees it on every course.
+        Assert.Equal("USD", Assert.Single(await settings.GetPublicAsync(), x => x.Key == "org.currency").Value);
+        Assert.Equal("USD", Assert.Single(await store.ListPublicPlansAsync()).Currency);
+    }
+
+    [Fact]
     public async Task SiblingDiscount_AppliesToRecurringInvoicesForTheSecondChildOnly()
     {
         var (_, parent, firstChild) = await SeedFamilyAsync();
