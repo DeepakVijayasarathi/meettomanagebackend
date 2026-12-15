@@ -22,15 +22,25 @@ public sealed partial class SaasReminderService(IDbContextFactory<MasterDbContex
     TenantScopeFactory scopes, IOptions<SaasOptions> options, IConfiguration configuration, ILogger<SaasReminderService> logger)
 {
     private const int MaxAttempts = 3;
+    /// <summary>PlatformSettings key behind the "Send automatic reminders" switch on the Auto-reminders page.</summary>
+    public const string EnabledSettingKey = "reminders.enabled";
+
+    /// <summary>Master switch: off if either the config option or the operator's UI switch is off. Absent UI value means on.</summary>
+    public async Task<bool> IsEnabledAsync(MasterDbContext db, CancellationToken ct)
+    {
+        if (!options.Value.RemindersEnabled) return false;
+        var value = await db.PlatformSettings.AsNoTracking().Where(x => x.Key == EnabledSettingKey).Select(x => x.Value).FirstOrDefaultAsync(ct);
+        return !string.Equals(value, "false", StringComparison.OrdinalIgnoreCase);
+    }
 
     /// <summary>Sends one reminder unless it was already delivered for this cycle. Returns true when an email went out.</summary>
     public async Task<bool> NotifyAsync(Guid tenantId, string ruleKey, string cycleKey, Guid? invoiceId = null,
         IReadOnlyDictionary<string, string>? extra = null, CancellationToken ct = default)
     {
-        if (!options.Value.RemindersEnabled) return false;
         try
         {
             await using var db = await factory.CreateDbContextAsync(ct);
+            if (!await IsEnabledAsync(db, ct)) return false;
             var tenant = await db.Tenants.AsNoTracking().SingleOrDefaultAsync(x => x.Id == tenantId, ct);
             var sub = await db.TenantSubscriptions.AsNoTracking().Include(x => x.Plan).Include(x => x.PlanPrice)
                 .SingleOrDefaultAsync(x => x.TenantId == tenantId, ct);

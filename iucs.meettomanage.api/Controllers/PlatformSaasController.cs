@@ -569,6 +569,27 @@ public sealed class PlatformSaasController(MasterDbContext master, SaasSubscript
         return Ok(rows);
     }
 
+    public sealed class ReminderSwitchRequest { public bool Enabled { get; set; } }
+
+    /// <summary>Master switch for every automatic billing/lifecycle reminder. configLocked is true when SaasBilling:RemindersEnabled=false forces it off.</summary>
+    [HttpGet("reminders/settings")]
+    public async Task<IActionResult> ReminderSettings([FromServices] Microsoft.Extensions.Options.IOptions<SaasOptions> saasOptions, CancellationToken ct)
+    {
+        var configLocked = !saasOptions.Value.RemindersEnabled;
+        var value = await master.PlatformSettings.AsNoTracking().Where(x => x.Key == SaasReminderService.EnabledSettingKey).Select(x => x.Value).FirstOrDefaultAsync(ct);
+        return Ok(new { enabled = !string.Equals(value, "false", StringComparison.OrdinalIgnoreCase), configLocked });
+    }
+
+    [HttpPut("reminders/settings")]
+    public async Task<IActionResult> SaveReminderSettings(ReminderSwitchRequest request, CancellationToken ct)
+    {
+        var row = await master.PlatformSettings.SingleOrDefaultAsync(x => x.Key == SaasReminderService.EnabledSettingKey, ct);
+        if (row is null) master.PlatformSettings.Add(row = new PlatformSetting { Key = SaasReminderService.EnabledSettingKey });
+        row.Value = request.Enabled ? "true" : "false"; row.UpdatedAtUtc = DateTime.UtcNow;
+        await master.SaveChangesAsync(ct);
+        return NoContent();
+    }
+
     [HttpGet("email-templates")]
     public async Task<IActionResult> Templates(CancellationToken ct)
     {
