@@ -40,6 +40,13 @@ public static class SaasRules
 
     public static decimal TaxFor(decimal subtotal, decimal ratePercent) => Round(subtotal * ratePercent / 100m);
 
+    /// <summary>
+    /// The GST rate for an invoice. GST is an Indian tax, so an invoice in any other currency (an export of services) carries none,
+    /// and the operator can also switch it off on an INR invoice. Have your accountant confirm the zero-rating position (LUT).
+    /// </summary>
+    public static decimal TaxRateFor(bool applyGst, string? currency, decimal configuredRatePercent) =>
+        applyGst && string.Equals(currency, "INR", StringComparison.OrdinalIgnoreCase) ? configuredRatePercent : 0m;
+
     /// <summary>Value of the unused part of the current period, credited when moving to a higher plan.</summary>
     public static decimal UnusedCredit(decimal paidAmount, DateTime periodStart, DateTime periodEnd, DateTime now)
     {

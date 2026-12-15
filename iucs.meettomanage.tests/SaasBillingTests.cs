@@ -151,6 +151,15 @@ public sealed class SaasRulesTests
     [Fact]
     public void GstIsRoundedToTwoDecimals() => Assert.Equal(539.82m, SaasRules.TaxFor(2999m, 18m));
 
+    [Theory]
+    [InlineData(true, "INR", 18)]
+    [InlineData(true, "inr", 18)]
+    [InlineData(false, "INR", 0)]
+    [InlineData(true, "USD", 0)]
+    [InlineData(false, "USD", 0)]
+    public void GstIsOnlyChargedOnRupeeInvoices(bool applyGst, string currency, int expected) =>
+        Assert.Equal(expected, SaasRules.TaxRateFor(applyGst, currency, 18m));
+
     [Fact]
     public void YearlyPriceIsNormalisedToMonthly()
     {

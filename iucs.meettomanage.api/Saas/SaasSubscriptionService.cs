@@ -594,7 +594,7 @@ public sealed class SaasSubscriptionService(IDbContextFactory<MasterDbContext> f
         catch (ArgumentOutOfRangeException ex) { throw new DomainValidationException(ex.Message.Split('\n')[0].Trim()); }
         var discountType = discount > 0m ? (terms.DiscountType!.Equals("Percent", StringComparison.OrdinalIgnoreCase) ? "Percent" : "Amount") : null;
         var taxable = subtotal - discount;
-        var taxRate = terms.ApplyGst ? Options.TaxRatePercent : 0m;
+        var taxRate = SaasRules.TaxRateFor(terms.ApplyGst, invoice.Currency, Options.TaxRatePercent);
         var tax = SaasRules.TaxFor(taxable, taxRate);
         var split = GstRules.Split(tax, GstRules.StateCodeFromGstin(Options.SellerGstin.Trim().ToUpperInvariant()), profile?.Gstin, profile?.State);
         invoice.Subtotal = subtotal; invoice.TaxRatePercent = taxRate; invoice.TaxAmount = tax;
