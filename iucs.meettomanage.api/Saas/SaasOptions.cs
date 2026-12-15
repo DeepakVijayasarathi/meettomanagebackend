@@ -9,6 +9,9 @@ public sealed class SaasOptions
     public string PlatformName { get; set; } = "Meet to Manage";
     public string SupportEmail { get; set; } = "";
 
+    /// <summary>Master switch for every automatic billing/lifecycle reminder email. False sends none (nothing is logged).</summary>
+    public bool RemindersEnabled { get; set; } = true;
+
     /// <summary>Plan new operator-created tenants start on when the request names none (an attached existing database always gets "legacy").</summary>
     public string DefaultPlanForNewTenants { get; set; } = "trial";
     public int DefaultTrialDays { get; set; } = 14;

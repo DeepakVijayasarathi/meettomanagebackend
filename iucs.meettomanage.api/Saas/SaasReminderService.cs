@@ -27,6 +27,7 @@ public sealed partial class SaasReminderService(IDbContextFactory<MasterDbContex
     public async Task<bool> NotifyAsync(Guid tenantId, string ruleKey, string cycleKey, Guid? invoiceId = null,
         IReadOnlyDictionary<string, string>? extra = null, CancellationToken ct = default)
     {
+        if (!options.Value.RemindersEnabled) return false;
         try
         {
             await using var db = await factory.CreateDbContextAsync(ct);
