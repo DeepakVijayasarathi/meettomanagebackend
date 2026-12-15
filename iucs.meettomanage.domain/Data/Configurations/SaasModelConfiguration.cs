@@ -167,6 +167,20 @@ public static class SaasModelConfiguration
             e.HasIndex(x => x.StartedAtUtc);
         });
 
+        modelBuilder.Entity<ItTicket>(e =>
+        {
+            e.ToTable("it_ticket");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Number).ValueGeneratedOnAdd();
+            e.HasIndex(x => x.Number).IsUnique();
+            e.Property(x => x.Type).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Priority).HasConversion<string>().HasMaxLength(16);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(16);
+            e.Property(x => x.Source).HasConversion<string>().HasMaxLength(16);
+            e.HasIndex(x => new { x.Status, x.CreatedAtUtc });
+            e.HasIndex(x => new { x.TenantId, x.CreatedAtUtc });
+        });
+
         modelBuilder.Entity<LearningGame>(e =>
         {
             e.ToTable("learning_game");

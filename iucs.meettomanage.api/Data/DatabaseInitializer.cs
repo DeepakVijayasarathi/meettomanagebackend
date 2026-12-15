@@ -91,6 +91,7 @@ namespace iucs.meettomanage.api.Data
             await EnsureDiscountMenusAsync(context);
             await EnsureSupportTicketEmailTemplatesAsync(context);
             await EnsureSupportTicketMenusAsync(context);
+            await EnsureItTicketMenuAsync(context);
             await EnsureLearningPluginsMenusAsync(context);
             await EnsureFamilyGamesMenusAsync(context);
             await EnsurePayoutApprovalsMenusAsync(context);
@@ -893,6 +894,7 @@ namespace iucs.meettomanage.api.Data
             ("admin", "Insights", "Progress Reports", "/admin/progress-reports", "ScrollText", PermissionModule.Communication.ToString()),
             ("admin", "Insights", "Doubt Chatbot", "/admin/chatbot", "MessageCircleQuestion", PermissionModule.Communication.ToString()),
             ("admin", "System", "Settings & Branding", "/admin/settings", "Settings", PermissionModule.Settings.ToString()),
+            ("admin", "System", "Raise Ticket to IT", "/admin/it-tickets", "LifeBuoy", null),
             ("teacher", null, "Dashboard", "/teacher", "LayoutDashboard", null),
             ("teacher", "Teaching", "My Classes", "/teacher/classes", "CalendarClock", PermissionModule.SessionCalendarManagement.ToString()),
             ("teacher", "Teaching", "Attendance & Records", "/teacher/attendance", "ClipboardList", PermissionModule.SessionCalendarManagement.ToString()),
@@ -3341,6 +3343,30 @@ namespace iucs.meettomanage.api.Data
                     });
                 }
             }
+        }
+
+        /// <summary>
+        /// Adds "Raise Ticket to IT" (tenant admin → platform team's Todo Tickets board) to a DB seeded
+        /// before it existed. Always visible to Admin: it is not gated on a permission module.
+        /// </summary>
+        private static async Task EnsureItTicketMenuAsync(MeetToManageDbContext context)
+        {
+            const string path = "/admin/it-tickets";
+            if (context.MenuItems.Local.Any(m => m.Portal == "admin" && m.Path == path) ||
+                await context.MenuItems.AnyAsync(m => m.Portal == "admin" && m.Path == path)) return;
+
+            // Prefer the System section; if an operator renamed/removed it, still add the item (last section).
+            var anchor = await context.MenuItems.Where(m => m.Portal == "admin" && m.Section == "System")
+                .OrderByDescending(m => m.SortOrder).FirstOrDefaultAsync();
+            var sectionOrder = anchor?.SectionOrder
+                ?? (await context.MenuItems.Where(m => m.Portal == "admin").MaxAsync(m => (int?)m.SectionOrder) ?? 0) + 1;
+            var sortOrder = anchor?.SortOrder + 1
+                ?? (await context.MenuItems.Where(m => m.Portal == "admin").MaxAsync(m => (int?)m.SortOrder) ?? 0) + 1;
+            context.MenuItems.Add(new MenuItem
+            {
+                Portal = "admin", Section = "System", SectionOrder = sectionOrder, Label = "Raise Ticket to IT",
+                Path = path, Icon = "LifeBuoy", SortOrder = sortOrder, IsActive = true,
+            });
         }
 
         /// <summary>
