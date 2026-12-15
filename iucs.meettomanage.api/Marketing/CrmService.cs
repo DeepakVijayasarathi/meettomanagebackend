@@ -92,6 +92,23 @@ public sealed partial class CrmService(MeetToManageDbContext db, CrmAccess acces
             else row.Role = role;
         }
         if (request.Active is { } active) user.Status = active ? UserStatus.Active : UserStatus.Inactive;
+        if (request.FirstName is not null || request.LastName is not null || request.Email is not null)
+        {
+            var first = (request.FirstName ?? user.FirstName).Trim();
+            if (first.Length == 0) throw new DomainValidationException("Enter a first name.");
+            user.FirstName = first;
+            if (request.LastName is not null) user.LastName = request.LastName.Trim();
+            if (request.Email is { } rawEmail)
+            {
+                var email = rawEmail.Trim().ToLowerInvariant();
+                if (!PlatformDemoRequestService.LooksLikeEmail(email)) throw new DomainValidationException("Enter a valid e-mail address.");
+                if (await db.Users.AnyAsync(x => x.Email == email && x.Id != userId, ct)) throw new ConflictException("Someone with this e-mail already has an account here.");
+                user.Email = email;
+            }
+            var renamed = Name(user);
+            var owned = await db.PlatformDemoRequests.Where(x => x.AssignedToUserId == userId).ToListAsync(ct);
+            foreach (var lead in owned) lead.AssignedTo = renamed;
+        }
         if (request.Pin is { Length: > 0 } pin)
         {
             if (!PinPattern().IsMatch(pin)) throw new DomainValidationException("The PIN must be exactly 4 digits.");
@@ -639,6 +656,10 @@ public sealed class UpdateCrmMemberRequest
     public string? Pin { get; set; }
     /// <summary>Move this person's open leads and tasks to another member (e.g. when they leave).</summary>
     public Guid? ReassignTo { get; set; }
+    /// <summary>Rename the person; the sign-in e-mail changes with <see cref="Email"/>.</summary>
+    public string? FirstName { get; set; }
+    public string? LastName { get; set; }
+    public string? Email { get; set; }
 }
 
 public sealed record CrmTaskDto(Guid Id, string Title, CrmTaskType Type, DateTime DueAtUtc, Guid? AssignedToUserId, string? AssignedTo,
