@@ -18,6 +18,9 @@ namespace iucs.meettomanage.application.Dto.Admission
 
         public decimal Price { get; set; }
 
+        /// <summary>The academy's billing currency (INR or USD); <see cref="Price"/> is in this currency.</summary>
+        public string Currency { get; set; } = "INR";
+
         public int? SessionsIncluded { get; set; }
     }
 

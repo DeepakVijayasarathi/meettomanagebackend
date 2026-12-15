@@ -60,6 +60,8 @@ namespace iucs.meettomanage.application.Services
         public decimal OriginalPrice { get; set; }
         public decimal DiscountAmount { get; set; }
         public decimal FinalPrice { get; set; }
+        /// <summary>The academy's billing currency; the three prices above are in it.</summary>
+        public string Currency { get; set; } = "INR";
     }
 
     public class ApplyDiscountRequest
@@ -168,6 +170,7 @@ namespace iucs.meettomanage.application.Services
             const string invalid = "That code isn't valid or doesn't apply to this course.";
             var plan = await unitOfWork.Repository<PackagePlan>().Query().FirstOrDefaultAsync(p => p.Id == packagePlanId && p.IsActive, cancellationToken)
                 ?? throw new NotFoundException("That plan is no longer available.");
+            var currency = await AcademyCurrency.GetAsync(unitOfWork, cancellationToken);
             var normalized = Normalize(code);
             var discount = await unitOfWork.Repository<DiscountCode>().Query().FirstOrDefaultAsync(c => c.Code == normalized, cancellationToken);
             var now = DateTime.UtcNow;
@@ -175,14 +178,14 @@ namespace iucs.meettomanage.application.Services
                 || (discount.ValidFromUtc is { } from && now < from) || (discount.ValidUntilUtc is { } until && now > until)
                 || (discount.MaxRedemptions is { } max && discount.RedemptionCount >= max)
                 || (discount.CourseId is { } onlyCourse && onlyCourse != plan.CourseId))
-                return new DiscountPreviewDto { Valid = false, Message = invalid, OriginalPrice = plan.Price, FinalPrice = plan.Price };
+                return new DiscountPreviewDto { Valid = false, Message = invalid, OriginalPrice = plan.Price, FinalPrice = plan.Price, Currency = currency };
             var amount = Calculate(plan.Price, discount.PercentOff, discount.AmountOff);
             if (amount <= 0)
-                return new DiscountPreviewDto { Valid = false, Message = invalid, OriginalPrice = plan.Price, FinalPrice = plan.Price };
+                return new DiscountPreviewDto { Valid = false, Message = invalid, OriginalPrice = plan.Price, FinalPrice = plan.Price, Currency = currency };
             return new DiscountPreviewDto
             {
                 Valid = true, Code = discount.Code, PercentOff = discount.PercentOff, AmountOff = discount.AmountOff,
-                OriginalPrice = plan.Price, DiscountAmount = amount, FinalPrice = plan.Price - amount,
+                OriginalPrice = plan.Price, DiscountAmount = amount, FinalPrice = plan.Price - amount, Currency = currency,
             };
         }
 

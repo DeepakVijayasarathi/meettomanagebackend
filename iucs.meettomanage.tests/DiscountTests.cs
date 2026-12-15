@@ -161,6 +161,7 @@ public sealed class DiscountTests : IDisposable
         Assert.Equal(2000m, ok.OriginalPrice);
         Assert.Equal(500m, ok.DiscountAmount);
         Assert.Equal(1500m, ok.FinalPrice);
+        Assert.Equal("INR", ok.Currency); // the public API says which currency the prices are in
 
         // Read-only: checking again still works and nothing was redeemed.
         Assert.True((await _discounts.PreviewForPlanAsync("WELCOME25", plan.Id)).Valid);

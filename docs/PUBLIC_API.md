@@ -44,12 +44,14 @@ The academy's public course catalogue.
     "billingType": "...",
     "billingCycle": "...",
     "price": 2400.0,
+    "currency": "INR",
     "sessionsIncluded": 8
   }
 ]
 ```
 
-`billingType` and `billingCycle` are enum names, returned as strings.
+`billingType` and `billingCycle` are enum names, returned as strings. `currency` is the academy's billing currency
+(`INR` or `USD`), and `price` is in it. Show it next to the price rather than assuming rupees.
 
 ### `GET /t/<code>/api/store/departments`
 
@@ -76,14 +78,14 @@ Valid code, response `200`:
 
 ```json
 { "valid": true, "message": null, "code": "WELCOME25", "percentOff": 25.0, "amountOff": null,
-  "originalPrice": 2000.0, "discountAmount": 500.0, "finalPrice": 1500.0 }
+  "originalPrice": 2000.0, "discountAmount": 500.0, "finalPrice": 1500.0, "currency": "INR" }
 ```
 
 Unknown, switched off, expired, fully used or wrong-course codes all return the **same** answer, so codes can't be guessed:
 
 ```json
 { "valid": false, "message": "That code isn't valid or doesn't apply to this course.",
-  "originalPrice": 2000.0, "discountAmount": 0.0, "finalPrice": 2000.0 }
+  "originalPrice": 2000.0, "discountAmount": 0.0, "finalPrice": 2000.0, "currency": "INR" }
 ```
 
 `404` if the plan no longer exists. A family's once-per-family limit can only be checked when their invoice exists, so a

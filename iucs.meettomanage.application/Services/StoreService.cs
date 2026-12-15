@@ -45,7 +45,8 @@ namespace iucs.meettomanage.application.Services
                 .Where(p => p.IsActive)
                 .OrderBy(p => p.Name)
                 .ToListAsync(cancellationToken);
-            return plans.Select(p => p.ToStoreDto()).ToList();
+            var currency = await AcademyCurrency.GetAsync(_unitOfWork, cancellationToken);
+            return plans.Select(p => { var dto = p.ToStoreDto(); dto.Currency = currency; return dto; }).ToList();
         }
 
         public async Task<StoreInquiryDto> CreateInquiryAsync(
