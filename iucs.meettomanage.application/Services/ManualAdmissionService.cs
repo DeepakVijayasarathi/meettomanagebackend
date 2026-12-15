@@ -358,7 +358,7 @@ namespace iucs.meettomanage.application.Services
 
             var loginId = ParentLogin.IsPlaceholderEmail(parent.Email) ? (phone ?? parent.Phone ?? string.Empty) : parent.Email;
             var loginUrl = iucs.meettomanage.application.Common.TenantExecution.Url(_configuration["Frontend:BaseUrl"] ?? "https://meettomanage.cloud") + "/login";
-            var currency = invoice?.Currency ?? "INR";
+            var currency = invoice?.Currency ?? await AcademyCurrency.GetAsync(_unitOfWork, cancellationToken);
 
             return new ManualAdmissionResultDto
             {
