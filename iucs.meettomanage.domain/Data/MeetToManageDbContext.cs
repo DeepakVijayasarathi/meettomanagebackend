@@ -151,6 +151,8 @@ namespace iucs.meettomanage.domain.Data
         public DbSet<Notification> Notifications => Set<Notification>();
         public DbSet<MobileAppInstallation> MobileAppInstallations => Set<MobileAppInstallation>();
         public DbSet<MobileAppCrash> MobileAppCrashes => Set<MobileAppCrash>();
+        public DbSet<WebPushSubscription> WebPushSubscriptions => Set<WebPushSubscription>();
+        public DbSet<WebPushKey> WebPushKeys => Set<WebPushKey>();
         public DbSet<MobileAppDailyActivity> MobileAppDailyActivities => Set<MobileAppDailyActivity>();
         public DbSet<BulkEmailBlast> BulkEmailBlasts => Set<BulkEmailBlast>();
         public DbSet<BulkEmailRecipient> BulkEmailRecipients => Set<BulkEmailRecipient>();

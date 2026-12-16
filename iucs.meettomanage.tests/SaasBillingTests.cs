@@ -97,7 +97,8 @@ public sealed class SaasNamingTests
         Assert.Contains("platform_setting", checkedTables);
         Assert.Contains("ai_token_usage", checkedTables);
         Assert.Contains("platform_backup_run", checkedTables);
-        Assert.Equal(19, checkedTables.Count);
+        Assert.Contains("it_ticket", checkedTables);
+        Assert.Equal(20, checkedTables.Count);
     }
 
     [Fact]

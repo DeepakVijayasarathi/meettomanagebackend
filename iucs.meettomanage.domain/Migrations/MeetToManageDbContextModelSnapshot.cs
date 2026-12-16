@@ -1869,13 +1869,21 @@ namespace iucs.meettomanage.domain.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("issued_at_utc");
 
+                    b.Property<DateTime?>("LastRecoveryContactAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_recovery_contact_at_utc");
+
                     b.Property<DateTime?>("PaidAtUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("paid_at_utc");
 
-                    b.Property<DateTime?>("LastRecoveryContactAtUtc")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("last_recovery_contact_at_utc");
+                    b.Property<Guid>("ParentProfileId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("parent_profile_id");
+
+                    b.Property<Guid>("PaymentAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("payment_account_id");
 
                     b.Property<DateOnly?>("PromiseToPayOn")
                         .HasColumnType("date")
@@ -1890,14 +1898,6 @@ namespace iucs.meettomanage.domain.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)")
                         .HasColumnName("recovery_notes");
-
-                    b.Property<Guid>("ParentProfileId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("parent_profile_id");
-
-                    b.Property<Guid>("PaymentAccountId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("payment_account_id");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -3476,6 +3476,112 @@ namespace iucs.meettomanage.domain.Migrations
                         .HasDatabaseName("ix_support_ticket_messages_support_ticket_id_created_at_utc");
 
                     b.ToTable("support_ticket_messages");
+                });
+
+            modelBuilder.Entity("iucs.meettomanage.domain.Entities.Communication.WebPushKey", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<DateTime?>("DeletedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at_utc");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<string>("PrivateKey")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("private_key");
+
+                    b.Property<string>("PublicKey")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("public_key");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.HasKey("Id")
+                        .HasName("pk_web_push_keys");
+
+                    b.ToTable("web_push_keys");
+                });
+
+            modelBuilder.Entity("iucs.meettomanage.domain.Entities.Communication.WebPushSubscription", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Auth")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("auth");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<DateTime?>("DeletedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at_utc");
+
+                    b.Property<string>("Endpoint")
+                        .IsRequired()
+                        .HasMaxLength(1024)
+                        .HasColumnType("character varying(1024)")
+                        .HasColumnName("endpoint");
+
+                    b.Property<string>("EndpointHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("endpoint_hash");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<string>("P256dh")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("p256dh");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_web_push_subscriptions");
+
+                    b.HasIndex("EndpointHash")
+                        .IsUnique()
+                        .HasDatabaseName("ix_web_push_subscriptions_endpoint_hash")
+                        .HasFilter("\"is_deleted\" = FALSE");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("ix_web_push_subscriptions_user_id");
+
+                    b.ToTable("web_push_subscriptions");
                 });
 
             modelBuilder.Entity("iucs.meettomanage.domain.Entities.Integrations.Integration", b =>
@@ -9139,6 +9245,18 @@ namespace iucs.meettomanage.domain.Migrations
                     b.Navigation("AuthorUser");
 
                     b.Navigation("SupportTicket");
+                });
+
+            modelBuilder.Entity("iucs.meettomanage.domain.Entities.Communication.WebPushSubscription", b =>
+                {
+                    b.HasOne("iucs.meettomanage.domain.Entities.Users.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_web_push_subscriptions_users_user_id");
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("iucs.meettomanage.domain.Entities.Learning.Assignment", b =>

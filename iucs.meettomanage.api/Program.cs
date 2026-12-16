@@ -123,7 +123,11 @@ builder.Services.AddScoped<IWhatsAppSender, WhatsAppSender>();
 builder.Services.AddScoped<ISmsSender, SmsSender>();
 // Push delivery (Firebase Cloud Messaging v1), driven by the DB "fcm" integration.
 builder.Services.AddHttpClient(nameof(FcmPushSender), client => client.Timeout = TimeSpan.FromSeconds(15));
-builder.Services.AddScoped<IPushSender, FcmPushSender>();
+builder.Services.AddScoped<FcmPushSender>();
+// Plus standard Web Push for browsers and the installed web app.
+builder.Services.AddHttpClient(nameof(WebPushSender), client => client.Timeout = TimeSpan.FromSeconds(15));
+builder.Services.AddScoped<WebPushSender>();
+builder.Services.AddScoped<IPushSender, CombinedPushSender>();
 // All assistants use the server-side OpenAI-compatible Ollama endpoint. Legacy class and
 // configuration names remain for backwards-compatible binding; no browser sees the provider URL.
 builder.Services.AddHttpClient(nameof(HetznerSalesAssistant), client => client.Timeout = TimeSpan.FromSeconds(30));
