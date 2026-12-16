@@ -133,7 +133,8 @@ pipeline {
                 // The API runs as the image's non-root 'app' user (uid 1654) but a named volume is created root-owned,
                 // so Storage__Provider=Local and the QA test-run store failed with 'Access to the path /app/uploads is denied'.
                 // Hand the volume to the app user before the container starts. Idempotent and touches only this volume.
-                sh "docker run --rm --user root --entrypoint chown -v meettomanage_uploads:/app/uploads ${IMAGE_NAME}:${RELEASE_VERSION} -R 1654:1654 /app/uploads || true"
+                // Also restores the owner's write bit, and says so in the log if either step fails instead of hiding it.
+                sh "docker run --rm --user root --entrypoint sh -v meettomanage_uploads:/app/uploads ${IMAGE_NAME}:${RELEASE_VERSION} -c 'chown -R 1654:1654 /app/uploads && chmod -R u+rwX /app/uploads' || echo 'WARNING: could not repair the permissions of the uploads volume'"
 
                 // Secrets are escaped so the shell (not Groovy) expands them and Jenkins masks them.
                 sh """
@@ -197,6 +198,8 @@ pipeline {
                     done
                     docker ps | grep ${CONTAINER_NAME}
                     docker logs --tail 50 ${CONTAINER_NAME}
+                    # Every upload needs the app user to be able to write here; list whatever it cannot.
+                    docker exec ${CONTAINER_NAME} sh -c 'id; ls -ldn /app/uploads; find /app/uploads ! -writable | head -20' || true
                     # Liveness proves the process started; readiness proves the master DB is usable.
                     HEALTH_JSON=\$(curl --fail --silent --show-error http://127.0.0.1:2200/health/ready)
                     echo "\${HEALTH_JSON}"

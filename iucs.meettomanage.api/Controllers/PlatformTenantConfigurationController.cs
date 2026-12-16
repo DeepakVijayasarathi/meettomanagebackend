@@ -242,8 +242,8 @@ public sealed class PlatformTenantConfigurationController(MasterDbContext master
             {
                 // Only the platform operator reaches this, and they need the reason rather than "unexpected error".
                 logger.LogError(ex, "App icon upload failed for tenant {TenantId}", tenantId);
-                var cause = ex.GetBaseException();
-                throw new ConflictException($"The icon could not be saved: {cause.GetType().Name}: {cause.Message}");
+                // The outer message names the file or folder; the innermost one often only says "Permission denied".
+                throw new ConflictException($"The icon could not be saved: {ex.GetType().Name}: {ex.Message}");
             }
         }, ct));
 
