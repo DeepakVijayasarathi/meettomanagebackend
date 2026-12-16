@@ -77,7 +77,11 @@ namespace iucs.meettomanage.api.Services
                     DefaultAuthentication = new VapidAuthentication(key.PublicKey, key.PrivateKey) { Subject = "https://meettomanage.cloud" },
                 };
                 var tag = data is not null && data.TryGetValue("notificationId", out var id) ? id : null;
-                var payload = JsonSerializer.Serialize(new { title, body, tag });
+                // Where a tap should go; the web app turns this into the right page for the reader's role.
+                string? url = null;
+                if (data is not null && data.TryGetValue("targetType", out var target))
+                    url = data.TryGetValue("targetId", out var targetId) ? $"/open/{target}/{targetId}" : $"/open/{target}";
+                var payload = JsonSerializer.Serialize(new { title, body, tag, url });
                 var gone = false;
                 foreach (var row in subscriptions)
                 {

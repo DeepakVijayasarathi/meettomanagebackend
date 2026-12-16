@@ -1,3 +1,5 @@
+using iucs.meettomanage.domain.Entities.Communication;
+using iucs.meettomanage.application.Common;
 using iucs.meettomanage.application.Common.Interfaces;
 using iucs.meettomanage.application.Helper;
 using iucs.meettomanage.application.Services;
@@ -62,6 +64,15 @@ namespace iucs.meettomanage.api.Services
             var configuration = scope.ServiceProvider.GetRequiredService<IConfiguration>();
 
             var now = DateTime.UtcNow;
+
+            try
+            {
+                await SendStartingSoonAsync(unitOfWork, notifications, now, cancellationToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogWarning(ex, "Starting-soon reminders failed; continuing with the hourly ones.");
+            }
 
             // One-hour reminders: sessions starting in [lead, lead + interval)
             var windowStart = now.Add(ReminderLead);
@@ -230,6 +241,52 @@ namespace iucs.meettomanage.api.Services
                 _logger.LogInformation(
                     "Reminders: {ReminderCount} session reminder group(s) ({FailedCount} failed), {DelayedCount} delayed alert(s).",
                     upcoming.Count, failedReminderCount, delayed.Count);
+            }
+        }
+
+        private const string StartingSoonSubject = "Class starting soon";
+
+        /// <summary>Bell + push (no email) about ten minutes before a batch class, to its teacher and the parents of attending children.</summary>
+        private async Task SendStartingSoonAsync(IUnitOfWork unitOfWork, INotificationService notifications, DateTime now, CancellationToken ct)
+        {
+            var from = now.AddMinutes(5);
+            var to = from.Add(Interval);
+            var sessions = await unitOfWork.Repository<ClassSession>().Query()
+                .Include(s => s.TeacherProfile).ThenInclude(t => t.User)
+                .Where(s => (s.Status == SessionStatus.Scheduled || s.Status == SessionStatus.CarriedForward)
+                            && s.BatchId != null && s.ScheduledStartAtUtc >= from && s.ScheduledStartAtUtc < to)
+                .ToListAsync(ct);
+            foreach (var session in sessions)
+            {
+                // Same rule as the hourly reminder: a class whose teacher has leave pending or approved is not running.
+                var onLeave = await unitOfWork.Repository<LeaveRequest>().Query()
+                    .AnyAsync(l => (l.Status == LeaveStatus.Pending || l.Status == LeaveStatus.Approved)
+                        && (l.IsClassWise
+                            ? l.Sessions.Any(x => x.ClassSessionId == session.Id)
+                            : l.TeacherProfileId == session.TeacherProfileId && l.StartAtUtc < session.ScheduledEndAtUtc && l.EndAtUtc > session.ScheduledStartAtUtc), ct);
+                if (onLeave) continue;
+
+                var enrolled = await unitOfWork.Repository<BatchEnrollment>().Query()
+                    .Where(e => e.BatchId == session.BatchId && e.Status == EnrollmentStatus.Active)
+                    .Select(e => new { e.ChildId, UserId = e.Child.ParentProfile.User.Id })
+                    .ToListAsync(ct);
+                var absent = (await unitOfWork.Repository<SessionAttendance>().Query()
+                        .Where(a => a.ClassSessionId == session.Id && a.ChildId != null && a.Status == AttendanceStatus.Absent)
+                        .Select(a => a.ChildId!.Value)
+                        .ToListAsync(ct)).ToHashSet();
+                var recipients = enrolled.Where(e => !absent.Contains(e.ChildId)).Select(e => e.UserId)
+                    .Append(session.TeacherProfile.User.Id).Distinct().ToList();
+
+                // A restart inside the window must not send it twice.
+                var already = await unitOfWork.Repository<Notification>().Query()
+                    .Where(n => n.TargetId == session.Id && n.Subject == StartingSoonSubject)
+                    .Select(n => n.RecipientUserId)
+                    .ToListAsync(ct);
+                foreach (var userId in recipients.Except(already))
+                {
+                    await notifications.NotifyInAppAsync(userId, NotificationType.SessionReminder, StartingSoonSubject,
+                        "Your class starts in about 10 minutes. Tap to join.", NotificationTargets.Class, session.Id, ct);
+                }
             }
         }
 
