@@ -27,7 +27,7 @@ public sealed record UsageFigures(int ActiveStudents, int StaffCount, long Stora
 }
 
 /// <summary>Measures a tenant's usage from its own database and stores the daily snapshots in the master database.</summary>
-public sealed class SaasUsageService(IDbContextFactory<MasterDbContext> factory, TenantScopeFactory scopes, ILogger<SaasUsageService> logger)
+public class SaasUsageService(IDbContextFactory<MasterDbContext> factory, TenantScopeFactory scopes, ILogger<SaasUsageService> logger)
 {
     private static readonly UserRole[] StaffRoles = [UserRole.Admin, UserRole.SubAdmin, UserRole.AdmissionTeam, UserRole.Teacher];
 
@@ -61,7 +61,7 @@ public sealed class SaasUsageService(IDbContextFactory<MasterDbContext> factory,
         return new UsageFigures(students, staff, storage, minutes, sessionCount, recordingCount);
     }
 
-    public async Task<UsageFigures> GetLiveAsync(Guid tenantId, CancellationToken ct)
+    public virtual async Task<UsageFigures> GetLiveAsync(Guid tenantId, CancellationToken ct)
     {
         await using var master = await factory.CreateDbContextAsync(ct);
         var tenant = await master.Tenants.AsNoTracking().SingleOrDefaultAsync(x => x.Id == tenantId, ct)

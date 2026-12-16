@@ -18,7 +18,7 @@ namespace iucs.meettomanage.api.Saas;
 /// unique (subscription, rule, cycle, channel) key, which is what makes a reminder at-most-once across API
 /// instances and worker restarts. This service never throws into billing code.
 /// </summary>
-public sealed partial class SaasReminderService(IDbContextFactory<MasterDbContext> factory, PlatformEmailSender email,
+public partial class SaasReminderService(IDbContextFactory<MasterDbContext> factory, PlatformEmailSender email,
     TenantScopeFactory scopes, IOptions<SaasOptions> options, IConfiguration configuration, ILogger<SaasReminderService> logger)
 {
     private const int MaxAttempts = 3;
@@ -34,7 +34,7 @@ public sealed partial class SaasReminderService(IDbContextFactory<MasterDbContex
     }
 
     /// <summary>Sends one reminder unless it was already delivered for this cycle. Returns true when an email went out.</summary>
-    public async Task<bool> NotifyAsync(Guid tenantId, string ruleKey, string cycleKey, Guid? invoiceId = null,
+    public virtual async Task<bool> NotifyAsync(Guid tenantId, string ruleKey, string cycleKey, Guid? invoiceId = null,
         IReadOnlyDictionary<string, string>? extra = null, CancellationToken ct = default)
     {
         try
