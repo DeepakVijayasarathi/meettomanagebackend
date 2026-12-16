@@ -18,7 +18,7 @@ public sealed class AppAdoptionTests
     };
 
     [Fact]
-    public async Task SplitsWebAndNativeAndCountsEachPersonOnce()
+    public async Task CountsWebInstallsOnlyAndEachPersonOnce()
     {
         using var database = new TestDatabase();
         var first = await database.SeedUserAsync("first@example.com", "hash");
@@ -38,7 +38,6 @@ public sealed class AppAdoptionTests
         var result = await AppAdoptionStats.ComputeAsync(database.Context, Now);
 
         Assert.Equal(new AppAdoptionChannel(3, 3, 1, 1, 1, 2), result.Web);
-        Assert.Equal(new AppAdoptionChannel(2, 1, 1, 1, 1, 1), result.Native);
         Assert.Equal(2, result.ActiveUsers30d);
         Assert.Equal(1, result.WebPushUsers);
         Assert.Equal(2, result.EligibleUsers);

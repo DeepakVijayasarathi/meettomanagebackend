@@ -26,6 +26,8 @@ namespace iucs.meettomanage.application.Services
         public async Task<IReadOnlyList<IntegrationDto>> ListAsync(CancellationToken cancellationToken = default)
         {
             var integrations = await _unitOfWork.Repository<Integration>().Query()
+                // "fcm" rows are left over from the retired native app.
+                .Where(i => i.Key != "fcm")
                 .OrderBy(i => i.Category).ThenBy(i => i.Name)
                 .ToListAsync(cancellationToken);
 

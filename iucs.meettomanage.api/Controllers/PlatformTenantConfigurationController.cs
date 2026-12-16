@@ -83,7 +83,7 @@ public sealed class PlatformTenantConfigurationController(MasterDbContext master
         }, ct);
         return Ok(new
         {
-            tenant = new { tenant.Id, tenant.Code, tenant.Name, tenant.CustomDomain, tenant.CustomDomainVerifiedAtUtc, status = tenant.Status.ToString(), tenant.AppAccessGranted },
+            tenant = new { tenant.Id, tenant.Code, tenant.Name, tenant.CustomDomain, tenant.CustomDomainVerifiedAtUtc, status = tenant.Status.ToString() },
             subscription = subscription is null ? null : new { plan = subscription.Plan.Name, status = subscription.Status.ToString(), subscription.TrialEndsAtUtc, subscription.CurrentPeriodEndUtc },
             usage = snapshot is null
                 ? new { students = business.students, staff = business.users, asOf = (DateOnly?)null }
@@ -134,98 +134,6 @@ public sealed class PlatformTenantConfigurationController(MasterDbContext master
     [HttpPut("configuration")]
     public async Task<IActionResult> SaveConfiguration(Guid tenantId, List<UpdateSettingRequest> updates, CancellationToken ct) =>
         Ok(await InTenant(tenantId, sp => sp.GetRequiredService<ISettingsService>().UpsertAsync(updates, ct), ct));
-
-    /// <summary>Aggregate, privacy-safe operational status for the selected tenant's family app.</summary>
-    [HttpGet("app-status")]
-    public async Task<IActionResult> AppStatus(Guid tenantId, CancellationToken ct, [FromQuery] int days = 30)
-    {
-        days = Math.Clamp(days, 7, 90);
-        var tenant = await master.Tenants.AsNoTracking().SingleOrDefaultAsync(x => x.Id == tenantId, ct)
-            ?? throw new NotFoundException("Tenant", tenantId);
-        var result = await InTenant(tenantId, async sp =>
-        {
-            var db = sp.GetRequiredService<MeetToManageDbContext>();
-            var now = DateTime.UtcNow;
-            var since = now.AddDays(-days);
-            var rows = await db.MobileAppInstallations.AsNoTracking().Where(x => x.LastSeenAtUtc >= since)
-                .Select(x => new { x.UserId, x.Role, x.Platform, x.AppVersion, x.BuildNumber, x.NotificationsEnabled, x.BiometricLockEnabled, x.LastSeenAtUtc, x.LastSuccessfulSyncAtUtc, x.LastErrorCategory })
-                .ToListAsync(ct);
-            var sinceDate = DateOnly.FromDateTime(since);
-            var daily = await db.MobileAppDailyActivities.AsNoTracking()
-                .Where(x => x.ActivityDate >= sinceDate && x.Role == "Parent")
-                .Select(x => new { x.UserId, x.ActivityDate }).ToListAsync(ct);
-            var crashes = await db.MobileAppCrashes.AsNoTracking().Where(x => x.LastSeenAtUtc >= since)
-                .OrderByDescending(x => x.Fatal).ThenByDescending(x => x.Occurrences).Take(10)
-                .Select(x => new { x.Name, x.Message, x.Context, x.StackTop, x.Fatal, x.Occurrences, x.AppVersion, x.Platform, x.FirstSeenAtUtc, x.LastSeenAtUtc })
-                .ToListAsync(ct);
-            var settings = await db.AppSettings.AsNoTracking().ToDictionaryAsync(x => x.Key, x => x.Value, ct);
-            bool Has(string key) => settings.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value);
-            var eligible = await db.Users.CountAsync(x => x.Status == domain.Enums.UserStatus.Active && x.Role == domain.Enums.UserRole.Parent, ct);
-            var active30Since = now.AddDays(-30);
-            var recent30 = rows.Where(x => x.LastSeenAtUtc >= active30Since).ToList();
-            var parentRecent30 = recent30.Where(x => string.Equals(x.Role, "Parent", StringComparison.OrdinalIgnoreCase)).ToList();
-            // The installed website has no released app version, so it is left out of version adoption.
-            var versioned = recent30.Where(x => x.Platform != "web").ToList();
-            var latestVersion = LatestVersion(versioned.Select(x => x.AppVersion));
-            var trend = BuildTrend(daily.Select(x => (x.UserId, x.ActivityDate)), now, days);
-            return new
-            {
-                generatedAtUtc = now,
-                windowDays = days,
-                health = !tenant.AppAccessGranted ? "disabled" : rows.Count == 0 ? "no-data" : rows.Max(x => x.LastSeenAtUtc) < now.AddHours(-24) ? "stale" : "operational",
-                accessGranted = tenant.AppAccessGranted,
-                eligibleFamilies = eligible,
-                active = new
-                {
-                    installations24h = rows.Count(x => x.LastSeenAtUtc >= now.AddHours(-24)),
-                    installations7d = rows.Count(x => x.LastSeenAtUtc >= now.AddDays(-7)),
-                    installations30d = recent30.Count,
-                    families30d = parentRecent30.Select(x => x.UserId).Distinct().Count(),
-                    lastSeenAtUtc = rows.Count == 0 ? (DateTime?)null : rows.Max(x => x.LastSeenAtUtc),
-                    lastSuccessfulSyncAtUtc = rows.Where(x => x.LastSuccessfulSyncAtUtc != null).Select(x => x.LastSuccessfulSyncAtUtc).Max(),
-                },
-                adoption = new
-                {
-                    latestVersion,
-                    latestVersionPercent = latestVersion is null ? 0 : Math.Round(versioned.Count(x => x.AppVersion == latestVersion) * 100d / versioned.Count, 1),
-                    notificationOptInPercent = recent30.Count == 0 ? 0 : Math.Round(recent30.Count(x => x.NotificationsEnabled) * 100d / recent30.Count, 1),
-                    biometricOptInPercent = recent30.Count == 0 ? 0 : Math.Round(recent30.Count(x => x.BiometricLockEnabled) * 100d / recent30.Count, 1),
-                },
-                platforms = recent30.GroupBy(x => x.Platform).Select(g => new { platform = g.Key, installations = g.Count() }).OrderByDescending(x => x.installations),
-                versions = recent30.GroupBy(x => new { x.AppVersion, x.Platform }).Select(g => new { version = g.Key.AppVersion, platform = g.Key.Platform, installations = g.Count(), lastSeenAtUtc = g.Max(x => x.LastSeenAtUtc) }).OrderByDescending(x => x.installations),
-                errors = recent30.Where(x => x.LastErrorCategory != null).GroupBy(x => x.LastErrorCategory!).Select(g => new { category = g.Key, installations = g.Count(), lastSeenAtUtc = g.Max(x => x.LastSeenAtUtc) }).OrderByDescending(x => x.installations),
-                trend,
-                crashes,
-                readiness = new
-                {
-                    access = tenant.AppAccessGranted,
-                    branding = Has("brand.name") || Has("brand.logoUrl"),
-                    portal = Has("app.webBaseUrl") || !string.IsNullOrWhiteSpace(configuration["Frontend:BaseUrl"]),
-                    support = Has("org.supportEmail") || Has("org.supportPhone"),
-                    welcome = settings.TryGetValue("app.welcome.enabled", out var welcome) && welcome == "false" || Has("app.welcome.title") || Has("app.welcome.features"),
-                },
-            };
-        }, ct);
-        return Ok(result);
-    }
-
-    public sealed record MobileAppTrendPoint(DateOnly Date, int ActiveFamilies);
-
-    public static IReadOnlyList<MobileAppTrendPoint> BuildTrend(IEnumerable<(Guid UserId, DateOnly ActivityDate)> activity, DateTime nowUtc, int days)
-    {
-        days = Math.Clamp(days, 1, 90);
-        var counts = activity.GroupBy(x => x.ActivityDate).ToDictionary(g => g.Key, g => g.Select(x => x.UserId).Distinct().Count());
-        return Enumerable.Range(0, days).Select(offset =>
-        {
-            var date = DateOnly.FromDateTime(nowUtc.Date.AddDays(-(days - 1 - offset)));
-            return new MobileAppTrendPoint(date, counts.GetValueOrDefault(date));
-        }).ToList();
-    }
-
-    public static string? LatestVersion(IEnumerable<string> versions) => versions
-        .GroupBy(x => x).OrderByDescending(g => ParseVersion(g.Key)).ThenByDescending(g => g.Count()).Select(g => g.Key).FirstOrDefault();
-
-    private static Version ParseVersion(string value) => Version.TryParse(value, out var version) ? version : new Version(0, 0);
 
     // seo.* settings are hidden from the normal settings list on purpose (the public site's SEO
     // belongs to the marketing scope), so the operator reads and writes them through the same
@@ -313,6 +221,25 @@ public sealed class PlatformTenantConfigurationController(MasterDbContext master
     public async Task<IActionResult> RemoveLogo(Guid tenantId, CancellationToken ct)
     {
         await InTenant(tenantId, async sp => { await BrandLogo.ClearAsync(sp.GetRequiredService<ISettingsService>(), ct); return true; }, ct);
+        return NoContent();
+    }
+
+    /// <summary>The selected client's own installed-app icon, already resized by the console to two square PNGs.</summary>
+    [HttpPost("branding/app-icon"), RequestSizeLimit(2 * AppIcon.MaxBytes + 8192)]
+    public async Task<IActionResult> UploadAppIcon(Guid tenantId, IFormFile icon, IFormFile maskable, CancellationToken ct) =>
+        Ok(await InTenant(tenantId, async sp =>
+        {
+            await using var plain = icon.OpenReadStream();
+            await using var padded = maskable.OpenReadStream();
+            var urls = await AppIcon.SaveAsync(sp.GetRequiredService<IFileStorage>(), sp.GetRequiredService<ISettingsService>(),
+                plain, padded, BrandLogo.PublicBaseUrl(configuration, Request), ct);
+            return new { iconUrl = urls.Icon, maskableUrl = urls.Maskable };
+        }, ct));
+
+    [HttpDelete("branding/app-icon")]
+    public async Task<IActionResult> RemoveAppIcon(Guid tenantId, CancellationToken ct)
+    {
+        await InTenant(tenantId, async sp => { await AppIcon.ClearAsync(sp.GetRequiredService<ISettingsService>(), ct); return true; }, ct);
         return NoContent();
     }
 

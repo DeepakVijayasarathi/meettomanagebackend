@@ -121,9 +121,6 @@ builder.Services.AddScoped<IEmailSender>(sp => sp.GetRequiredService<SmtpEmailSe
 builder.Services.AddScoped<IWhatsAppSender, WhatsAppSender>();
 // SMS delivery (MSG91/Twilio), driven by the DB "sms" integration.
 builder.Services.AddScoped<ISmsSender, SmsSender>();
-// Push delivery (Firebase Cloud Messaging v1), driven by the DB "fcm" integration.
-builder.Services.AddHttpClient(nameof(FcmPushSender), client => client.Timeout = TimeSpan.FromSeconds(15));
-builder.Services.AddScoped<FcmPushSender>();
 // Plus standard Web Push for browsers and the installed web app.
 builder.Services.AddHttpClient(nameof(WebPushSender), client => client.Timeout = TimeSpan.FromSeconds(15));
 builder.Services.AddScoped<WebPushSender>();
@@ -523,16 +520,6 @@ builder.Services.AddRateLimiter(options =>
             {
                 PermitLimit = 8,
                 Window = TimeSpan.FromMinutes(15),
-                QueueLimit = 0,
-            }));
-    // Family-app error reports: enough for a real burst of distinct errors, not a crash loop.
-    options.AddPolicy("mobile-crash", httpContext =>
-        RateLimitPartition.GetFixedWindowLimiter(
-            partitionKey: httpContext.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-            factory: _ => new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = 20,
-                Window = TimeSpan.FromHours(1),
                 QueueLimit = 0,
             }));
     options.AddPolicy("marketing-chat", httpContext =>

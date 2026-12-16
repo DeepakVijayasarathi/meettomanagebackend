@@ -115,8 +115,8 @@ namespace iucs.meettomanage.api.Services
         private static string Base64Url(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
     }
 
-    /// <summary>Sends each notification to both the native app (Firebase) and web/PWA subscribers.</summary>
-    public class CombinedPushSender(FcmPushSender native, WebPushSender web, MeetToManageDbContext db, ILogger<CombinedPushSender> logger) : IPushSender
+    /// <summary>Applies the person's notification settings, then pushes to their browsers and installed web apps.</summary>
+    public class CombinedPushSender(WebPushSender web, MeetToManageDbContext db, ILogger<CombinedPushSender> logger) : IPushSender
     {
         public async Task SendToUserAsync(Guid userId, string title, string body, IReadOnlyDictionary<string, string>? data = null, CancellationToken cancellationToken = default)
         {
@@ -130,7 +130,6 @@ namespace iucs.meettomanage.api.Services
                 logger.LogWarning(ex, "Could not read push settings for user {UserId}", userId);
             }
 
-            await native.SendToUserAsync(userId, title, body, data, cancellationToken);
             await web.SendToUserAsync(userId, title, body, data, cancellationToken);
         }
     }

@@ -9,10 +9,8 @@ public sealed class TenantContext
     public Guid? TenantId { get; private set; }
     public string? TenantCode { get; private set; }
     internal string? ConnectionString { get; private set; }
-    /// <summary>Whether the bound tenant allows the mobile parent app (see AppAccessPolicy).</summary>
-    public bool AppAccessGranted { get; private set; } = true;
 
-    internal void Bind(Guid id, string code, string connectionString, bool appAccessGranted = true)
+    internal void Bind(Guid id, string code, string connectionString)
     {
         if (id == Guid.Empty || string.IsNullOrWhiteSpace(code) || string.IsNullOrWhiteSpace(connectionString))
             throw new ArgumentException("A complete tenant binding is required.");
@@ -22,7 +20,6 @@ public sealed class TenantContext
                 throw new InvalidOperationException("The tenant cannot change within an existing scope.");
             return;
         }
-        AppAccessGranted = appAccessGranted;
         TenantId = id;
         TenantCode = code;
         ConnectionString = connectionString;

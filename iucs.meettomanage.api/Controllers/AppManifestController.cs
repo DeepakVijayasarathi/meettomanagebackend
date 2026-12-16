@@ -27,12 +27,14 @@ namespace iucs.meettomanage.api.Controllers
             if (HttpContext.Items["TenantPathCode"] is not string code) return NotFound();
 
             var values = (await settings.GetPublicAsync(cancellationToken)).ToDictionary(x => x.Key, x => x.Value);
-            var name = values.GetValueOrDefault(BrandSettings.NameKey)?.Trim();
+            // The installed app's own name and icon win over the portal's brand name and logo.
+            var name = values.GetValueOrDefault(AppIcon.NameKey)?.Trim();
+            if (string.IsNullOrEmpty(name)) name = values.GetValueOrDefault(BrandSettings.NameKey)?.Trim();
             if (string.IsNullOrEmpty(name)) name = BrandSettings.DefaultName;
             var color = values.GetValueOrDefault(BrandSettings.PrimaryColorKey)?.Trim();
             if (color is null || !HexColor().IsMatch(color)) color = "#F97316";
 
-            var icons = await LogoIconsAsync(values.GetValueOrDefault(BrandLogo.UrlKey), cancellationToken) ??
+            var icons = AppIcon.ManifestIcons(values) ?? await LogoIconsAsync(values.GetValueOrDefault(BrandLogo.UrlKey), cancellationToken) ??
             [
                 new { src = "/icon-192.png", sizes = "192x192", type = "image/png", purpose = "any" },
                 new { src = "/icon-512.png", sizes = "512x512", type = "image/png", purpose = "any" },

@@ -81,7 +81,7 @@ public sealed class TenantResolver(MasterDbContext master, TenantContext current
     public void BindForProvisioning(Tenant tenant)
     {
         current.Bind(tenant.Id, tenant.Code, BuildConnectionString(
-            configuration.GetConnectionString("TenantServer")!, tenant.DatabaseName), tenant.AppAccessGranted);
+            configuration.GetConnectionString("TenantServer")!, tenant.DatabaseName));
     }
 
     private void BindActive(Tenant? tenant)
@@ -91,7 +91,7 @@ public sealed class TenantResolver(MasterDbContext master, TenantContext current
         current.Bind(tenant.Id, tenant.Code, BuildConnectionString(
             configuration.GetConnectionString("TenantServer")
                 ?? throw new InvalidOperationException("ConnectionStrings:TenantServer is required."),
-            tenant.DatabaseName), tenant.AppAccessGranted);
+            tenant.DatabaseName));
     }
 
     private static readonly HashSet<string> ReservedDatabaseNames = new(StringComparer.Ordinal)
