@@ -19,4 +19,9 @@ public sealed class Tenant
     public DateTime? ProvisionedAtUtc { get; set; }
     /// <summary>Retired with the native mobile app; nothing reads it. Kept so the column needs no destructive migration.</summary>
     public bool AppAccessGranted { get; set; } = true;
+    /// <summary>
+    /// Whether this tenant has AI features and AI menus; set only by the platform operator. Null on a tenant created
+    /// before the switch existed, until startup copies over the academy's own old "ai.enabled" setting.
+    /// </summary>
+    public bool? AiEnabled { get; set; }
 }

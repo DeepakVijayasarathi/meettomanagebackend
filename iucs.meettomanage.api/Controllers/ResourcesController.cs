@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using iucs.meettomanage.api.Auth;
+using iucs.meettomanage.api.Tenancy;
 using iucs.meettomanage.application.Common.Interfaces;
 using iucs.meettomanage.application.Dto.Resources;
 using iucs.meettomanage.application.Services;
@@ -18,9 +19,18 @@ namespace iucs.meettomanage.api.Controllers
         // Browser-to-bucket uploads (recordings) skip the API's body limit entirely; this is just a sanity cap.
         private const long MaxLargeUploadBytes = 20L * 1024 * 1024 * 1024;
 
-        // Keys are always server-generated as <32 hex><ext>; anything else is not one of ours.
+        // Keys are always server-generated as <32 hex><ext>, prefixed "<tenant id>-" in multi-tenant
+        // mode; anything else (including another tenant's key) is not one of ours.
         private static readonly System.Text.RegularExpressions.Regex StoredKeyPattern =
-            new(@"^[0-9a-f]{32}\.[a-z0-9]{2,5}$", System.Text.RegularExpressions.RegexOptions.Compiled);
+            new(@"^(?<tenant>[0-9a-f]{32}-)?[0-9a-f]{32}\.[a-z0-9]{2,5}$", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+        private bool IsOwnStoredKey(string key)
+        {
+            var match = StoredKeyPattern.Match(key);
+            var tenantId = HttpContext.RequestServices.GetService<TenantContext>()?.TenantId;
+            var expected = tenantId is { } id ? id.ToString("N") + "-" : "";
+            return match.Success && match.Groups["tenant"].Value == expected;
+        }
 
         private readonly IResourceService _resourceService;
         private readonly IFileStorage _fileStorage;
@@ -169,7 +179,7 @@ namespace iucs.meettomanage.api.Controllers
         [HasPermission(PermissionModule.ContentAccessManagement, PermissionAction.Create)]
         public ActionResult<IReadOnlyList<LargeUploadPartUrlDto>> LargeUploadPartUrls(LargeUploadPartsRequest request)
         {
-            if (!StoredKeyPattern.IsMatch(request.Key) || request.PartNumbers.Any(n => n < 1 || n > 10000))
+            if (!IsOwnStoredKey(request.Key) || request.PartNumbers.Any(n => n < 1 || n > 10000))
             {
                 return BadRequest(new ProblemDetails { Status = 400, Title = "Bad Request", Detail = "Invalid upload reference." });
             }
@@ -184,7 +194,7 @@ namespace iucs.meettomanage.api.Controllers
         [HasPermission(PermissionModule.ContentAccessManagement, PermissionAction.Create)]
         public async Task<ActionResult<ResourceDto>> CompleteLargeUpload(CompleteLargeUploadRequest request, CancellationToken cancellationToken)
         {
-            if (!StoredKeyPattern.IsMatch(request.Key))
+            if (!IsOwnStoredKey(request.Key))
             {
                 return BadRequest(new ProblemDetails { Status = 400, Title = "Bad Request", Detail = "Invalid upload reference." });
             }
@@ -204,7 +214,7 @@ namespace iucs.meettomanage.api.Controllers
         [HasPermission(PermissionModule.ContentAccessManagement, PermissionAction.Create)]
         public async Task<IActionResult> AbortLargeUpload(AbortLargeUploadRequest request, CancellationToken cancellationToken)
         {
-            if (!StoredKeyPattern.IsMatch(request.Key))
+            if (!IsOwnStoredKey(request.Key))
             {
                 return BadRequest(new ProblemDetails { Status = 400, Title = "Bad Request", Detail = "Invalid upload reference." });
             }

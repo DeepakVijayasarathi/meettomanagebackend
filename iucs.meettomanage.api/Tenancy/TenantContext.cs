@@ -9,8 +9,10 @@ public sealed class TenantContext
     public Guid? TenantId { get; private set; }
     public string? TenantCode { get; private set; }
     internal string? ConnectionString { get; private set; }
+    /// <summary>Whether the platform operator allows the bound tenant AI features.</summary>
+    public bool AiEnabled { get; private set; } = true;
 
-    internal void Bind(Guid id, string code, string connectionString)
+    internal void Bind(Guid id, string code, string connectionString, bool aiEnabled = true)
     {
         if (id == Guid.Empty || string.IsNullOrWhiteSpace(code) || string.IsNullOrWhiteSpace(connectionString))
             throw new ArgumentException("A complete tenant binding is required.");
@@ -20,6 +22,7 @@ public sealed class TenantContext
                 throw new InvalidOperationException("The tenant cannot change within an existing scope.");
             return;
         }
+        AiEnabled = aiEnabled;
         TenantId = id;
         TenantCode = code;
         ConnectionString = connectionString;

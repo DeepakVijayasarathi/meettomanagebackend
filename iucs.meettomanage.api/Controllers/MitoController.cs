@@ -1,3 +1,4 @@
+using iucs.meettomanage.api.Tenancy;
 using System.Security.Claims;
 using iucs.meettomanage.application.Common.Exceptions;
 using iucs.meettomanage.application.Common.Interfaces;
@@ -41,6 +42,7 @@ public class MitoController : ControllerBase
         Ok(await GetConfigurationAsync(cancellationToken));
 
     [HttpPost("chat")]
+    [RequiresAi]
     [EnableRateLimiting("mito-chat")]
     public async Task<ActionResult<MitoChatResponse>> Chat(MitoChatRequest request, CancellationToken cancellationToken)
     {
@@ -82,6 +84,7 @@ public class MitoController : ControllerBase
 
     /// <summary>A family reports a Mito answer as wrong or unhelpful, for their teacher to review.</summary>
     [HttpPost("flag")]
+    [RequiresAi]
     [EnableRateLimiting("mito-chat")]
     public async Task<IActionResult> Flag(FlagMitoAnswerRequest request, CancellationToken cancellationToken)
     {
@@ -92,6 +95,7 @@ public class MitoController : ControllerBase
     }
 
     [HttpGet("today")]
+    [RequiresAi]
     public async Task<ActionResult<MitoTodayResponse>> Today([FromQuery] Guid childId, CancellationToken cancellationToken)
     {
         RequireEnabled(await GetConfigurationAsync(cancellationToken));
@@ -125,6 +129,7 @@ public class MitoController : ControllerBase
     }
 
     [HttpGet("progress")]
+    [RequiresAi]
     public async Task<ActionResult<MitoProgressResponse>> Progress([FromQuery] Guid childId, CancellationToken cancellationToken)
     {
         RequireEnabled(await GetConfigurationAsync(cancellationToken));
@@ -145,6 +150,7 @@ public class MitoController : ControllerBase
 
     /// <summary>Returns only teacher/admin-authored questions from this student's enrolled courses. Correct answers stay server-side.</summary>
     [HttpPost("quiz")]
+    [RequiresAi]
     [EnableRateLimiting("mito-chat")]
     public async Task<ActionResult<IReadOnlyList<MitoQuizQuestionDto>>> Quiz(MitoQuizRequest request, CancellationToken cancellationToken)
     {
@@ -173,6 +179,7 @@ public class MitoController : ControllerBase
 
     /// <summary>Grades one approved-bank answer on the server, revealing the answer only after submission.</summary>
     [HttpPost("quiz/answer")]
+    [RequiresAi]
     [EnableRateLimiting("mito-chat")]
     public async Task<ActionResult<MitoQuizAnswerResponse>> AnswerQuiz(MitoQuizAnswerRequest request, CancellationToken cancellationToken)
     {
@@ -213,7 +220,8 @@ public class MitoController : ControllerBase
         bool Enabled(string key) => !string.Equals(Value(key), "false", StringComparison.OrdinalIgnoreCase);
         return new MitoConfigurationResponse
         {
-            Enabled = Enabled("app.features.mito"),
+            // The platform's AI switch wins over the academy's own Mito setting.
+            Enabled = Enabled("app.features.mito") && HttpContext?.RequestServices.GetService<TenantContext>()?.AiEnabled != false,
             ChatEnabled = Enabled("app.mito.chatEnabled"),
             QuizEnabled = Enabled("app.mito.quizEnabled"),
             VoiceEnabled = Enabled("app.mito.voiceEnabled"),

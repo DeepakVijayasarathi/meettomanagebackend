@@ -47,6 +47,7 @@ public sealed class MasterDbContext(DbContextOptions<MasterDbContext> options) :
         tenant.Property(x => x.CustomDomainVerifiedAtUtc).HasColumnName("custom_domain_verified_at_utc");
         tenant.Property(x => x.Status).HasConversion<string>().HasMaxLength(24);
         tenant.Property(x => x.AppAccessGranted).HasColumnName("app_access_granted");
+        tenant.Property(x => x.AiEnabled).HasColumnName("ai_enabled");
 
         var account = modelBuilder.Entity<TenantLoginAccount>();
         account.ToTable("tenant_login_accounts");

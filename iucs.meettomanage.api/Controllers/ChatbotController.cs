@@ -1,3 +1,4 @@
+using iucs.meettomanage.api.Tenancy;
 using System.Security.Claims;
 using iucs.meettomanage.api.Auth;
 using iucs.meettomanage.application.Dto.Communication;
@@ -15,6 +16,7 @@ namespace iucs.meettomanage.api.Controllers
     /// </summary>
     [ApiController]
     [Route("api/chatbot")]
+    [RequiresAi]
     [Authorize]
     public class ChatbotController : ControllerBase
     {

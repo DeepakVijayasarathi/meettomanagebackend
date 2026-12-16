@@ -1,5 +1,6 @@
 using iucs.meettomanage.api.Auth;
 using iucs.meettomanage.api.Saas;
+using iucs.meettomanage.api.Tenancy;
 using iucs.meettomanage.application.Dto.Settings;
 using iucs.meettomanage.application.Services;
 using iucs.meettomanage.domain.Enums;
@@ -24,14 +25,14 @@ namespace iucs.meettomanage.api.Controllers
         [AllowAnonymous]
         public async Task<ActionResult<IReadOnlyList<SettingDto>>> GetPublic(CancellationToken cancellationToken)
         {
-            return Ok(await _settingsService.GetPublicAsync(cancellationToken));
+            return Ok(ApplyPlatformAiSwitch(await _settingsService.GetPublicAsync(cancellationToken)));
         }
 
         [HttpGet]
         [HasPermission(PermissionModule.Settings, PermissionAction.View)]
         public async Task<ActionResult<IReadOnlyList<SettingDto>>> GetAll(CancellationToken cancellationToken)
         {
-            return Ok(await _settingsService.GetAllAsync(cancellationToken));
+            return Ok(ApplyPlatformAiSwitch(await _settingsService.GetAllAsync(cancellationToken)));
         }
 
         /// <summary>Bulk upsert; returns the full settings list after saving.</summary>
@@ -50,8 +51,21 @@ namespace iucs.meettomanage.api.Controllers
                 if (updates.Any(u => u.Key.StartsWith("brand.", StringComparison.Ordinal) && BrandChanged(current, u.Key, u.Value)))
                     await PlanFeatures.RequireAsync(HttpContext, EntitlementKeys.WhiteLabel, "your own branding");
             }
-            return Ok(await _settingsService.UpsertAsync(updates, cancellationToken));
+            // AI on/off belongs to the platform operator: an academy cannot write it.
+            if (Tenant is not null) updates.RemoveAll(u => u.Key == AiSettingKey);
+            return Ok(ApplyPlatformAiSwitch(await _settingsService.UpsertAsync(updates, cancellationToken)));
         }
+
+        private const string AiSettingKey = "ai.enabled";
+
+        private TenantContext? Tenant =>
+            HttpContext?.RequestServices?.GetService<TenantContext>() is { TenantId: not null } tenant ? tenant : null;
+
+        /// <summary>The portals read "ai.enabled"; in multi-tenant mode its value is the platform's switch for this tenant.</summary>
+        private IReadOnlyList<SettingDto> ApplyPlatformAiSwitch(IReadOnlyList<SettingDto> settings) =>
+            Tenant is not { } tenant ? settings :
+            [.. settings.Where(x => x.Key != AiSettingKey),
+                new SettingDto { Key = AiSettingKey, Value = tenant.AiEnabled ? "true" : "false", Category = SettingCategory.General, IsPublic = true }];
 
         /// <summary>Platform defaults for the brand.* keys (match DatabaseInitializer and the Settings page fallbacks).</summary>
         private static readonly IReadOnlyDictionary<string, string> BrandDefaults = new Dictionary<string, string>

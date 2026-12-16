@@ -41,7 +41,7 @@ public sealed class TenantProvisioner(IServiceProvider services, IDbContextFacto
         if (!TenantResolver.IsValidDatabaseName(databaseName)
             || string.Equals(databaseName, MasterDatabaseName(), StringComparison.Ordinal))
             throw new DomainValidationException("Use a lowercase database name of letters, digits and underscores that is not a system or registry database.");
-        var tenant = new Tenant { Code = request.Code, Name = request.Name.Trim(), DatabaseName = databaseName };
+        var tenant = new Tenant { Code = request.Code, Name = request.Name.Trim(), DatabaseName = databaseName, AiEnabled = true };
         master.Tenants.Add(tenant);
         try { await master.SaveChangesAsync(ct); }
         catch (DbUpdateException) { throw new ConflictException("The tenant code or database name is already registered."); }

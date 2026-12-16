@@ -66,7 +66,7 @@ public sealed class PlatformController(IConfiguration configuration, IPasswordHa
 
     [HttpGet("tenants"), Authorize(Policy = "PlatformAdmin")]
     public async Task<IActionResult> List(CancellationToken ct) => Ok(await master.Tenants.AsNoTracking()
-        .OrderBy(x => x.CreatedAtUtc).Select(x => new { x.Id, x.Code, x.Name, x.CustomDomain, x.CustomDomainVerifiedAtUtc, x.Status, x.CreatedAtUtc, x.ProvisionedAtUtc }).ToListAsync(ct));
+        .OrderBy(x => x.CreatedAtUtc).Select(x => new { x.Id, x.Code, x.Name, x.CustomDomain, x.CustomDomainVerifiedAtUtc, x.Status, x.CreatedAtUtc, x.ProvisionedAtUtc, AiEnabled = x.AiEnabled ?? true }).ToListAsync(ct));
 
     public sealed class SetCustomDomainRequest
     {
@@ -153,6 +153,18 @@ public sealed class PlatformController(IConfiguration configuration, IPasswordHa
         subscriptions.EnsureSubscriptionAsync(tenant.Id,
             request.PlanCode ?? (string.IsNullOrWhiteSpace(request.DatabaseName) ? null : SaasSeeder.LegacyPlanCode),
             "platform:" + User.Identity?.Name, request.AdminEmail, tenant.Name, ct);
+
+    public sealed class SetAiAccessRequest { public bool Enabled { get; set; } }
+
+    /// <summary>Shows or hides every AI feature and AI menu for the tenant. Takes effect on the next request.</summary>
+    [HttpPut("tenants/{id:guid}/ai-access"), Authorize(Policy = "PlatformAdmin")]
+    public async Task<IActionResult> SetAiAccess(Guid id, SetAiAccessRequest request, CancellationToken ct)
+    {
+        var tenant = await master.Tenants.SingleOrDefaultAsync(x => x.Id == id, ct) ?? throw new NotFoundException("Tenant", id);
+        tenant.AiEnabled = request.Enabled;
+        await master.SaveChangesAsync(ct);
+        return NoContent();
+    }
 
     public sealed class DeleteTenantRequest { [Required] public string ConfirmCode { get; set; } = ""; }
 

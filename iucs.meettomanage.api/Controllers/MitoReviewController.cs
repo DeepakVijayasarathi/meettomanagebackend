@@ -1,3 +1,4 @@
+using iucs.meettomanage.api.Tenancy;
 using System.Security.Claims;
 using iucs.meettomanage.api.Auth;
 using iucs.meettomanage.application.Services;
@@ -13,6 +14,7 @@ namespace iucs.meettomanage.api.Controllers;
 /// </summary>
 [ApiController]
 [Route("api/mito-review")]
+[RequiresAi]
 [Authorize(Roles = $"{nameof(UserRole.Admin)},{nameof(UserRole.SubAdmin)},{nameof(UserRole.Teacher)}")]
 public class MitoReviewController(IMitoUsageService usage, ISettingsService settings) : ControllerBase
 {

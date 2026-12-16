@@ -1313,6 +1313,10 @@ namespace iucs.meettomanage.domain.Migrations.Master
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<bool?>("AiEnabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("ai_enabled");
+
                     b.Property<bool>("AppAccessGranted")
                         .HasColumnType("boolean")
                         .HasColumnName("app_access_granted");

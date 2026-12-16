@@ -7,7 +7,6 @@ using iucs.meettomanage.application.Common;
 using iucs.meettomanage.application.Common.Exceptions;
 using iucs.meettomanage.application.Common.Interfaces;
 using iucs.meettomanage.application.Common.Options;
-using iucs.meettomanage.application.Dto.Settings;
 using iucs.meettomanage.application.Services;
 using iucs.meettomanage.domain.Data;
 using iucs.meettomanage.domain.Entities.Saas;
@@ -130,8 +129,8 @@ public sealed class AiTokenMeterTests : IDisposable
         });
         var meter = _master.Meter(limit is { } l ? new Dictionary<Guid, long> { [tenantId] = l } : new Dictionary<Guid, long>());
         var tenant = new TenantContext();
-        tenant.Bind(tenantId, "academy", "Host=unused;Database=mt_test");
-        return (new MeteredAiChatClient(new OllamaChatClient(new StubFactory(handler), options), options, tenant, meter, new TenantSettings(aiEnabled)), handler, meter);
+        tenant.Bind(tenantId, "academy", "Host=unused;Database=mt_test", aiEnabled: aiEnabled);
+        return (new MeteredAiChatClient(new OllamaChatClient(new StubFactory(handler), options), options, tenant, meter), handler, meter);
     }
 
     [Fact]
@@ -188,18 +187,6 @@ public sealed class AiTokenMeterTests : IDisposable
     private sealed class StubFactory(HttpMessageHandler handler) : IHttpClientFactory
     {
         public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
-    }
-
-    private sealed class TenantSettings(bool enabled) : ISettingsService
-    {
-        private readonly IReadOnlyList<SettingDto> _settings =
-            [new() { Key = "ai.enabled", Value = enabled ? "true" : "false", IsPublic = true }];
-
-        public Task<IReadOnlyList<SettingDto>> GetPublicAsync(CancellationToken cancellationToken = default) => Task.FromResult(_settings);
-        public Task<IReadOnlyList<SettingDto>> GetAllAsync(CancellationToken cancellationToken = default) => Task.FromResult(_settings);
-        public Task<IReadOnlyList<SettingDto>> GetMarketingAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<SettingDto>>([]);
-        public Task<IReadOnlyList<SettingDto>> UpsertAsync(IReadOnlyList<UpdateSettingRequest> updates, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<IReadOnlyList<SettingDto>> UpsertMarketingAsync(IReadOnlyList<UpdateSettingRequest> updates, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
     private sealed class StubHandler(string body) : HttpMessageHandler

@@ -66,6 +66,18 @@ public static class TenantServices
             : [];
     }
 
+    /// <summary>AI used to be the academy's own setting; carry an "off" over to the platform switch, once.</summary>
+    private static async Task CopyAcademyAiSettingAsync(IServiceProvider services, MasterDbContext master, domain.Entities.Tenancy.Tenant tenant)
+    {
+        using var scope = services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<TenantResolver>().BindForProvisioning(tenant);
+        var value = await scope.ServiceProvider.GetRequiredService<MeetToManageDbContext>().AppSettings.AsNoTracking()
+            .Where(x => x.Key == "ai.enabled").Select(x => x.Value).FirstOrDefaultAsync();
+        var enabled = !string.Equals(value, "false", StringComparison.OrdinalIgnoreCase);
+        await master.Tenants.Where(x => x.Id == tenant.Id && x.AiEnabled == null)
+            .ExecuteUpdateAsync(x => x.SetProperty(t => t.AiEnabled, enabled));
+    }
+
     /// <returns>How many tenants failed to initialise/migrate (0 = all good).</returns>
     public static async Task<int> InitializeTenantsAsync(this WebApplication app)
     {
@@ -91,6 +103,7 @@ public static class TenantServices
                 using var ambient = TenantExecution.Enter(tenant.Id, tenant.Code);
                 // Never converge a tenant's PIN back to a global seed on restart.
                 await DatabaseInitializer.InitializeAsync(app.Services, seed, tenant);
+                if (tenant.AiEnabled is null) await CopyAcademyAiSettingAsync(app.Services, master, tenant);
             }
             catch (Exception ex)
             {
