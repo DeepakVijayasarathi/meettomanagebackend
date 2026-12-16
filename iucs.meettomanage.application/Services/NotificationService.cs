@@ -92,6 +92,10 @@ namespace iucs.meettomanage.application.Services
             var data = new Dictionary<string, string> { ["notificationId"] = notification.Id.ToString(), ["kind"] = "notification" };
             if (notification.TargetType is not null) data["targetType"] = notification.TargetType;
             if (notification.TargetId is not null) data["targetId"] = notification.TargetId.Value.ToString();
+            // Read by the recipient's push settings (see PushPreferences).
+            data[PushPreferences.CategoryKey] = PushPreferences.CategoryFor(notification.Type, notification.TargetType);
+            if (notification.Type == NotificationType.SessionReminder && notification.Subject == PushPreferences.StartingSoonSubject)
+                data[PushPreferences.StartingSoonKey] = "true";
             return _pushSender.SendToUserAsync(notification.RecipientUserId, notification.Subject ?? "Update", preview, data, cancellationToken);
         }
 

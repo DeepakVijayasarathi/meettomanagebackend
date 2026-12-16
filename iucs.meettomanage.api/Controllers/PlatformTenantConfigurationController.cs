@@ -164,7 +164,9 @@ public sealed class PlatformTenantConfigurationController(MasterDbContext master
             var active30Since = now.AddDays(-30);
             var recent30 = rows.Where(x => x.LastSeenAtUtc >= active30Since).ToList();
             var parentRecent30 = recent30.Where(x => string.Equals(x.Role, "Parent", StringComparison.OrdinalIgnoreCase)).ToList();
-            var latestVersion = LatestVersion(recent30.Select(x => x.AppVersion));
+            // The installed website has no released app version, so it is left out of version adoption.
+            var versioned = recent30.Where(x => x.Platform != "web").ToList();
+            var latestVersion = LatestVersion(versioned.Select(x => x.AppVersion));
             var trend = BuildTrend(daily.Select(x => (x.UserId, x.ActivityDate)), now, days);
             return new
             {
@@ -185,7 +187,7 @@ public sealed class PlatformTenantConfigurationController(MasterDbContext master
                 adoption = new
                 {
                     latestVersion,
-                    latestVersionPercent = recent30.Count == 0 || latestVersion is null ? 0 : Math.Round(recent30.Count(x => x.AppVersion == latestVersion) * 100d / recent30.Count, 1),
+                    latestVersionPercent = latestVersion is null ? 0 : Math.Round(versioned.Count(x => x.AppVersion == latestVersion) * 100d / versioned.Count, 1),
                     notificationOptInPercent = recent30.Count == 0 ? 0 : Math.Round(recent30.Count(x => x.NotificationsEnabled) * 100d / recent30.Count, 1),
                     biometricOptInPercent = recent30.Count == 0 ? 0 : Math.Round(recent30.Count(x => x.BiometricLockEnabled) * 100d / recent30.Count, 1),
                 },

@@ -43,7 +43,35 @@ public sealed class PasskeyController(
         [Required] public AuthenticatorAssertionRawResponse Credential { get; set; } = null!;
     }
 
+    /// <summary>One enrolled device. <c>Active</c> is false once a PIN change has retired the key.</summary>
+    public sealed record DeviceResponse(
+        Guid Id, string CredentialId, string DeviceName, DateTime AddedAtUtc, DateTime? LastUsedAtUtc, bool Active);
+
     private Guid UserId => Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+
+    private static string DeviceName(string userAgent)
+    {
+        bool Has(string token) => userAgent.Contains(token, StringComparison.OrdinalIgnoreCase);
+        // Order matters: Edge, Opera and Samsung also say "Chrome", nearly everything says "Safari",
+        // Android says "Linux" and iPhone says "Mac OS X".
+        var browser = Has("Edg") ? "Edge"
+            : Has("OPR/") ? "Opera"
+            : Has("SamsungBrowser") ? "Samsung Internet"
+            : Has("Firefox") || Has("FxiOS") ? "Firefox"
+            : Has("Chrome") || Has("CriOS") ? "Chrome"
+            : Has("Safari") ? "Safari"
+            : null;
+        var system = Has("iPhone") ? "iPhone"
+            : Has("iPad") ? "iPad"
+            : Has("Android") ? "Android"
+            : Has("Windows") ? "Windows"
+            : Has("Macintosh") ? "Mac"
+            : Has("CrOS") ? "Chromebook"
+            : Has("Linux") ? "Linux"
+            : null;
+        if (browser is null) return system ?? "Unknown device";
+        return system is null ? browser : $"{browser} on {system}";
+    }
 
     private static string Stamp(string pinHash) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(pinHash)));
 
@@ -142,7 +170,36 @@ public sealed class PasskeyController(
             PublicKey = made.PublicKey,
             SignCount = made.SignCount,
             PinStamp = Stamp(pinHash),
+            DeviceName = DeviceName(Request.Headers.UserAgent.ToString()),
         });
+        await db.SaveChangesAsync(ct);
+        return NoContent();
+    }
+
+    // Signed-in housekeeping, so outside the tight sign-in limit: opening the account dialog must not use it up.
+    [HttpGet("devices"), Authorize, DisableRateLimiting]
+    public async Task<ActionResult<IReadOnlyList<DeviceResponse>>> Devices(CancellationToken ct)
+    {
+        var userId = UserId;
+        var pinHash = await db.Users.Where(x => x.Id == userId).Select(x => x.PinHash).FirstAsync(ct);
+        var stamp = Stamp(pinHash);
+        var rows = await db.PasskeyCredentials.Where(x => x.UserId == userId).OrderByDescending(x => x.CreatedAtUtc).ToListAsync(ct);
+        return Ok(rows.Select(x => new DeviceResponse(
+            x.Id, x.CredentialId, x.DeviceName ?? "Unknown device",
+            DateTime.SpecifyKind(x.CreatedAtUtc, DateTimeKind.Utc),
+            x.LastUsedAtUtc is { } used ? DateTime.SpecifyKind(used, DateTimeKind.Utc) : null,
+            x.PinStamp == stamp)).ToList());
+    }
+
+    [HttpDelete("devices/{id:guid}"), Authorize, DisableRateLimiting]
+    public async Task<IActionResult> RemoveDevice(Guid id, CancellationToken ct)
+    {
+        var userId = UserId;
+        // Scoped to the caller: someone else's id looks exactly like one that doesn't exist.
+        var row = await db.PasskeyCredentials.FirstOrDefaultAsync(x => x.Id == id && x.UserId == userId, ct);
+        if (row is null) return NotFound(new { error = "That device is no longer registered." });
+        // A soft delete: the global query filter then hides the key from sign-in.
+        db.PasskeyCredentials.Remove(row);
         await db.SaveChangesAsync(ct);
         return NoContent();
     }
@@ -177,6 +234,7 @@ public sealed class PasskeyController(
                 Task.FromResult(args.UserHandle.AsSpan().SequenceEqual(row.UserId.ToByteArray())),
         }, ct));
         row.SignCount = result.SignCount;
+        row.LastUsedAtUtc = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
         return Ok(await auth.LoginVerifiedUserAsync(row.UserId, ct));
     }

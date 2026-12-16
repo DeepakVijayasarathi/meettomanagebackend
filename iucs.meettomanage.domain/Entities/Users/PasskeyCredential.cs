@@ -16,4 +16,7 @@ public sealed class PasskeyCredential : BaseEntity
     public long SignCount { get; set; }
     /// <summary>Hash of the PIN hash at enrolment: changing or resetting the PIN retires the passkey.</summary>
     [MaxLength(64)] public string PinStamp { get; set; } = null!;
+    /// <summary>"Chrome on Android" style label from the browser at enrolment. Null for keys made before it was recorded.</summary>
+    [MaxLength(100)] public string? DeviceName { get; set; }
+    public DateTime? LastUsedAtUtc { get; set; }
 }

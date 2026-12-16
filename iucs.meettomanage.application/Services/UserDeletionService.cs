@@ -262,6 +262,7 @@ namespace iucs.meettomanage.application.Services
 
             await Track<Notification>(n => n.RecipientUserId == userId, "Notification", "Notifications");
             await Track<WebPushSubscription>(x => x.UserId == userId, "WebPushSubscription", "Notification devices");
+            await Track<NotificationPreference>(x => x.UserId == userId, "NotificationPreference", "Notification settings");
             await Track<PasskeyCredential>(x => x.UserId == userId, "PasskeyCredential", "Fingerprint sign-ins");
             await Track<ChatMessage>(m => m.UserId == userId, "ChatMessage", "Chatbot conversation history");
             await Track<ChatEscalation>(e => e.UserId == userId, "ChatEscalation", "Escalated chatbot questions");

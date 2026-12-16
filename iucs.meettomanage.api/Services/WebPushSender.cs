@@ -2,6 +2,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using iucs.meettomanage.application.Common;
 using iucs.meettomanage.application.Common.Interfaces;
 using iucs.meettomanage.domain.Data;
 using iucs.meettomanage.domain.Entities.Communication;
@@ -115,10 +116,20 @@ namespace iucs.meettomanage.api.Services
     }
 
     /// <summary>Sends each notification to both the native app (Firebase) and web/PWA subscribers.</summary>
-    public class CombinedPushSender(FcmPushSender native, WebPushSender web) : IPushSender
+    public class CombinedPushSender(FcmPushSender native, WebPushSender web, MeetToManageDbContext db, ILogger<CombinedPushSender> logger) : IPushSender
     {
         public async Task SendToUserAsync(Guid userId, string title, string body, IReadOnlyDictionary<string, string>? data = null, CancellationToken cancellationToken = default)
         {
+            try
+            {
+                if (!await PushPreferences.AllowsAsync(db, userId, data, DateTime.UtcNow, cancellationToken)) return;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Push never fails the business operation; unreadable settings fall back to the default (send).
+                logger.LogWarning(ex, "Could not read push settings for user {UserId}", userId);
+            }
+
             await native.SendToUserAsync(userId, title, body, data, cancellationToken);
             await web.SendToUserAsync(userId, title, body, data, cancellationToken);
         }

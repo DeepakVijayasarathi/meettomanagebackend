@@ -38,7 +38,10 @@ public sealed class MobileAppTelemetryController(MeetToManageDbContext db) : Con
     [HttpPost("heartbeat"), EnableRateLimiting("mobile-heartbeat")]
     public async Task<IActionResult> Heartbeat(HeartbeatRequest request, CancellationToken ct)
     {
-        if (!AppAccessPolicy.IsParentApp(Request.Headers)) return BadRequest(new { detail = "This endpoint is only for the mobile family app." });
+        // The installed website reports as "web" without the parent-app marker: it is the website, so the mobile app
+        // entitlement does not apply to it, and staff use it too.
+        var isWeb = string.Equals(request.Platform, "web", StringComparison.OrdinalIgnoreCase);
+        if (!isWeb && !AppAccessPolicy.IsParentApp(Request.Headers)) return BadRequest(new { detail = "This endpoint is only for the mobile family app." });
         if (!Platforms.Contains(request.Platform)) return BadRequest(new { detail = "Unsupported platform." });
         if (request.ErrorCategory is not null && !ErrorCategories.Contains(request.ErrorCategory))
             return BadRequest(new { detail = "Unsupported error category." });
@@ -70,7 +73,8 @@ public sealed class MobileAppTelemetryController(MeetToManageDbContext db) : Con
         installation.NotificationsEnabled = request.NotificationsEnabled;
         installation.BiometricLockEnabled = request.BiometricLockEnabled;
         installation.LastSeenAtUtc = now;
-        if (!request.NotificationsEnabled) installation.PushToken = null;
+        // Web push has its own subscriptions table; a web installation never holds an FCM token.
+        if (!request.NotificationsEnabled || isWeb) installation.PushToken = null;
         else if (NullIfBlank(request.PushToken) is { } pushToken && pushToken != installation.PushToken)
         {
             installation.PushToken = pushToken;

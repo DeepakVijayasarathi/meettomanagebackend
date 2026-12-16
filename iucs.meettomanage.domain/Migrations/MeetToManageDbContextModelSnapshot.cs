@@ -3263,6 +3263,72 @@ namespace iucs.meettomanage.domain.Migrations
                     b.ToTable("notifications");
                 });
 
+            modelBuilder.Entity("iucs.meettomanage.domain.Entities.Communication.NotificationPreference", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("AnnouncementsEnabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("announcements_enabled");
+
+                    b.Property<bool>("ClassStartingDuringQuietHours")
+                        .HasColumnType("boolean")
+                        .HasColumnName("class_starting_during_quiet_hours");
+
+                    b.Property<bool>("ClassesEnabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("classes_enabled");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<DateTime?>("DeletedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at_utc");
+
+                    b.Property<bool>("FeesEnabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("fees_enabled");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<bool>("LearningEnabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("learning_enabled");
+
+                    b.Property<TimeOnly?>("QuietHoursEnd")
+                        .HasColumnType("time without time zone")
+                        .HasColumnName("quiet_hours_end");
+
+                    b.Property<TimeOnly?>("QuietHoursStart")
+                        .HasColumnType("time without time zone")
+                        .HasColumnName("quiet_hours_start");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_notification_preferences");
+
+                    b.HasIndex("UserId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_notification_preferences_user_id")
+                        .HasFilter("\"is_deleted\" = FALSE");
+
+                    b.ToTable("notification_preferences");
+                });
+
             modelBuilder.Entity("iucs.meettomanage.domain.Entities.Communication.ProgressReport", b =>
                 {
                     b.Property<Guid>("Id")
@@ -7917,9 +7983,18 @@ namespace iucs.meettomanage.domain.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("deleted_at_utc");
 
+                    b.Property<string>("DeviceName")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("device_name");
+
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean")
                         .HasColumnName("is_deleted");
+
+                    b.Property<DateTime?>("LastUsedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_used_at_utc");
 
                     b.Property<string>("PinStamp")
                         .IsRequired()
@@ -9254,6 +9329,18 @@ namespace iucs.meettomanage.domain.Migrations
                     b.Navigation("BulkEmailRecipient");
 
                     b.Navigation("RecipientUser");
+                });
+
+            modelBuilder.Entity("iucs.meettomanage.domain.Entities.Communication.NotificationPreference", b =>
+                {
+                    b.HasOne("iucs.meettomanage.domain.Entities.Users.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_notification_preferences_users_user_id");
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("iucs.meettomanage.domain.Entities.Communication.ProgressReport", b =>

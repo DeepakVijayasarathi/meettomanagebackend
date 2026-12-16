@@ -244,7 +244,7 @@ namespace iucs.meettomanage.api.Services
             }
         }
 
-        private const string StartingSoonSubject = "Class starting soon";
+        private const string StartingSoonSubject = application.Common.PushPreferences.StartingSoonSubject;
 
         /// <summary>Bell + push (no email) about ten minutes before a batch class, to its teacher and the parents of attending children.</summary>
         private async Task SendStartingSoonAsync(IUnitOfWork unitOfWork, INotificationService notifications, DateTime now, CancellationToken ct)
