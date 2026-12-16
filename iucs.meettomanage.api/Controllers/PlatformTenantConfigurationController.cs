@@ -17,7 +17,8 @@ namespace iucs.meettomanage.api.Controllers;
 
 /// <summary>Operator access to one explicitly selected client's configuration.</summary>
 [ApiController, Route("api/platform/tenants/{tenantId:guid}"), Authorize(Policy = "PlatformAdmin")]
-public sealed class PlatformTenantConfigurationController(MasterDbContext master, TenantScopeFactory scopes, IConfiguration configuration) : ControllerBase
+public sealed class PlatformTenantConfigurationController(MasterDbContext master, TenantScopeFactory scopes, IConfiguration configuration,
+    ILogger<PlatformTenantConfigurationController> logger) : ControllerBase
 {
     private async Task<T> InTenant<T>(Guid id, Func<IServiceProvider, Task<T>> operation, CancellationToken ct)
     {
@@ -231,9 +232,19 @@ public sealed class PlatformTenantConfigurationController(MasterDbContext master
         {
             await using var plain = icon.OpenReadStream();
             await using var padded = maskable.OpenReadStream();
-            var urls = await AppIcon.SaveAsync(sp.GetRequiredService<IFileStorage>(), sp.GetRequiredService<ISettingsService>(),
-                plain, padded, BrandLogo.PublicBaseUrl(configuration, Request), ct);
-            return new { iconUrl = urls.Icon, maskableUrl = urls.Maskable };
+            try
+            {
+                var urls = await AppIcon.SaveAsync(sp.GetRequiredService<IFileStorage>(), sp.GetRequiredService<ISettingsService>(),
+                    plain, padded, BrandLogo.PublicBaseUrl(configuration, Request), ct);
+                return new { iconUrl = urls.Icon, maskableUrl = urls.Maskable };
+            }
+            catch (Exception ex) when (ex is not AppException and not OperationCanceledException)
+            {
+                // Only the platform operator reaches this, and they need the reason rather than "unexpected error".
+                logger.LogError(ex, "App icon upload failed for tenant {TenantId}", tenantId);
+                var cause = ex.GetBaseException();
+                throw new ConflictException($"The icon could not be saved: {cause.GetType().Name}: {cause.Message}");
+            }
         }, ct));
 
     [HttpDelete("branding/app-icon")]
