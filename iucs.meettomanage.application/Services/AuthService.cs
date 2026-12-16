@@ -86,6 +86,25 @@ namespace iucs.meettomanage.application.Services
                 throw new UnauthorizedException("This account has been deactivated. Contact the administrator.");
             }
 
+            return await CompleteSignInAsync(user, cancellationToken);
+        }
+
+        public async Task<LoginResponse> LoginVerifiedUserAsync(Guid userId, CancellationToken cancellationToken = default)
+        {
+            var user = await _unitOfWork.Repository<User>().TrackedQuery()
+                .Include(u => u.TeacherProfile)
+                .FirstOrDefaultAsync(u => u.Id == userId, cancellationToken)
+                ?? throw new UnauthorizedException("Sign in with your PIN.");
+            if (user.LockoutEndUtc is { } lockoutEnd && lockoutEnd > DateTime.UtcNow)
+                throw new UnauthorizedException("Too many failed attempts. Try again later.");
+            if (user.Status == UserStatus.Inactive)
+                throw new UnauthorizedException("This account has been deactivated. Contact the administrator.");
+            return await CompleteSignInAsync(user, cancellationToken);
+        }
+
+        /// <summary>After the first factor: asks for the two-step code when the account has it, else issues the session.</summary>
+        private async Task<LoginResponse> CompleteSignInAsync(User user, CancellationToken cancellationToken)
+        {
             if (user.TwoFactorEnabledAtUtc is not null && user.TwoFactorSecretProtected is not null)
             {
                 // PIN was right; hold the session back until an authenticator code arrives. Failed codes keep

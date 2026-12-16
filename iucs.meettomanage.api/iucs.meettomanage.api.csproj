@@ -13,6 +13,7 @@
     <!-- Bulk-import .xlsx parsing only (BulkFileReader) — pure .NET, no Excel install needed. -->
     <PackageReference Include="ClosedXML" Version="0.104.2" />
     <PackageReference Include="Cronos" Version="0.13.0" />
+    <PackageReference Include="Fido2" Version="4.0.0" />
     <PackageReference Include="Google.Apis.Drive.v3" Version="1.79.0.4344" />
     <PackageReference Include="Lib.Net.Http.WebPush" Version="3.3.1" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="9.0.4" />

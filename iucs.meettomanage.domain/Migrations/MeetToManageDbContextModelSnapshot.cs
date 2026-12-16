@@ -7896,6 +7896,68 @@ namespace iucs.meettomanage.domain.Migrations
                     b.ToTable("parent_profiles");
                 });
 
+            modelBuilder.Entity("iucs.meettomanage.domain.Entities.Users.PasskeyCredential", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<string>("CredentialId")
+                        .IsRequired()
+                        .HasMaxLength(1400)
+                        .HasColumnType("character varying(1400)")
+                        .HasColumnName("credential_id");
+
+                    b.Property<DateTime?>("DeletedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at_utc");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<string>("PinStamp")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("pin_stamp");
+
+                    b.Property<byte[]>("PublicKey")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("public_key");
+
+                    b.Property<long>("SignCount")
+                        .HasColumnType("bigint")
+                        .HasColumnName("sign_count");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_passkey_credentials");
+
+                    b.HasIndex("CredentialId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_passkey_credentials_credential_id")
+                        .HasFilter("\"is_deleted\" = FALSE");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("ix_passkey_credentials_user_id");
+
+                    b.ToTable("passkey_credentials");
+                });
+
             modelBuilder.Entity("iucs.meettomanage.domain.Entities.Users.PermissionModuleDefinition", b =>
                 {
                     b.Property<Guid>("Id")
@@ -9917,6 +9979,18 @@ namespace iucs.meettomanage.domain.Migrations
                         .HasConstraintName("fk_parent_profiles_users_user_id");
 
                     b.Navigation("PaymentAccount");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("iucs.meettomanage.domain.Entities.Users.PasskeyCredential", b =>
+                {
+                    b.HasOne("iucs.meettomanage.domain.Entities.Users.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_passkey_credentials_users_user_id");
 
                     b.Navigation("User");
                 });

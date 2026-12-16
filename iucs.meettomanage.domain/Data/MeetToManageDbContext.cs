@@ -153,6 +153,7 @@ namespace iucs.meettomanage.domain.Data
         public DbSet<MobileAppCrash> MobileAppCrashes => Set<MobileAppCrash>();
         public DbSet<WebPushSubscription> WebPushSubscriptions => Set<WebPushSubscription>();
         public DbSet<WebPushKey> WebPushKeys => Set<WebPushKey>();
+        public DbSet<iucs.meettomanage.domain.Entities.Users.PasskeyCredential> PasskeyCredentials => Set<iucs.meettomanage.domain.Entities.Users.PasskeyCredential>();
         public DbSet<MobileAppDailyActivity> MobileAppDailyActivities => Set<MobileAppDailyActivity>();
         public DbSet<BulkEmailBlast> BulkEmailBlasts => Set<BulkEmailBlast>();
         public DbSet<BulkEmailRecipient> BulkEmailRecipients => Set<BulkEmailRecipient>();

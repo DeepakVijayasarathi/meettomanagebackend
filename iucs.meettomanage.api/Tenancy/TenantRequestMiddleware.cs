@@ -22,7 +22,8 @@ public sealed class TenantRequestMiddleware(RequestDelegate next)
              && path is not ("/api/monitoring/live-users" or "/api/monitoring/today-sessions" or "/api/monitoring/broadcast-reload"))
             || path.StartsWith("/hubs/monitoring", StringComparison.OrdinalIgnoreCase))
             throw new ForbiddenException("Shared infrastructure monitoring is reserved for the service operator.");
-        var anonymousLogin = path is "/api/auth/login" or "/api/auth/forgot-pin";
+        var anonymousLogin = path is "/api/auth/login" or "/api/auth/forgot-pin"
+            or "/api/auth/passkey/options" or "/api/auth/passkey/login";
         if (anonymousLogin)
         {
             // Resolve before MVC constructs AuthService and its tenant UnitOfWork.

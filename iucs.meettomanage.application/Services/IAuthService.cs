@@ -7,6 +7,9 @@ namespace iucs.meettomanage.application.Services
     {
         Task<LoginResponse> LoginAsync(LoginRequest request, CancellationToken cancellationToken = default);
 
+        /// <summary>Signs in a user whose passkey was just verified; lockout, deactivation and two-step rules still apply.</summary>
+        Task<LoginResponse> LoginVerifiedUserAsync(Guid userId, CancellationToken cancellationToken = default);
+
         /// <summary>Second step for accounts with two-step sign-in: exchanges the login challenge and a code for a session.</summary>
         Task<LoginResponse> CompleteTwoFactorLoginAsync(CompleteTwoFactorLoginRequest request, CancellationToken cancellationToken = default);
 
