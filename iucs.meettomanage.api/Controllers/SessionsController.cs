@@ -57,6 +57,7 @@ namespace iucs.meettomanage.api.Controllers
         /// <summary>Teacher dashboard agenda: the caller's own sessions.</summary>
         [HttpGet("mine")]
         [Authorize(Roles = nameof(UserRole.Teacher))]
+        [AcademyFeaturePath("classes")]
         public async Task<ActionResult<IReadOnlyList<ClassSessionDto>>> Mine(
             [FromQuery] DateTime fromUtc,
             [FromQuery] DateTime toUtc,
@@ -334,6 +335,7 @@ namespace iucs.meettomanage.api.Controllers
         /// <summary>Parent cancels their own child's upcoming class; the teacher is emailed with the reason. No admin approval.</summary>
         [HttpPost("{id:guid}/parent-cancel")]
         [Authorize(Roles = nameof(UserRole.Parent))]
+        [AcademyFeaturePath("schedule")]
         public async Task<ActionResult<ClassSessionDto>> CancelByParent(
             Guid id,
             CancelSessionRequest request,
@@ -590,6 +592,7 @@ namespace iucs.meettomanage.api.Controllers
         /// same way, just filtered rather than institution-wide.</summary>
         [HttpGet("mine/recordings")]
         [Authorize(Roles = nameof(UserRole.Teacher))]
+        [AcademyFeaturePath("recordings")]
         public async Task<ActionResult<iucs.meettomanage.application.Dto.Common.PagedResult<RecordingListItemDto>>> ListMyRecordings(
             [FromQuery] int page,
             [FromQuery] int pageSize,

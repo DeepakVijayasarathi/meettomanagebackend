@@ -172,6 +172,7 @@ namespace iucs.meettomanage.api.Controllers
         /// mine/recordings: caller identity from the token, not a route parameter.</summary>
         [HttpGet("mine/students")]
         [Authorize(Roles = nameof(UserRole.Teacher))]
+        [AcademyFeaturePath("classes")]
         public async Task<ActionResult<IReadOnlyList<TeacherStudentDto>>> ListMyStudents(CancellationToken cancellationToken)
         {
             var userId = Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);

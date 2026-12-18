@@ -53,6 +53,7 @@ namespace iucs.meettomanage.api.Controllers
 
     [ApiController]
     [Route("api/leave-requests")]
+    [AcademyFeaturePath("leave")]
     public class LeaveRequestsController : ControllerBase
     {
         private readonly IAcademicOpsService _academicOps;

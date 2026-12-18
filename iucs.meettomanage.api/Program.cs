@@ -804,7 +804,11 @@ app.UseMiddleware<ViewAsReadOnlyMiddleware>();
 app.UseMiddleware<MarketingScopeMiddleware>();
 app.UseAuthorization();
 app.UseRateLimiter();
-if (tenantMode) app.UseMiddleware<TenantRequestMiddleware>();
+if (tenantMode)
+{
+    app.UseMiddleware<TenantRequestMiddleware>();
+}
+app.UseMiddleware<AcademyFeatureAccessMiddleware>();
 
 app.MapControllers();
 app.MapGet("/api/tenant/resolve", (HttpContext http) => Results.Ok(new

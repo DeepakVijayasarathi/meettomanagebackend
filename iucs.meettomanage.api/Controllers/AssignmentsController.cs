@@ -16,6 +16,7 @@ namespace iucs.meettomanage.api.Controllers
     /// </summary>
     [ApiController]
     [Route("api/assignments")]
+    [AcademyFeaturePath("homework")]
     public class AssignmentsController : ControllerBase
     {
         private const string StaffRoles = $"{nameof(UserRole.Admin)},{nameof(UserRole.SubAdmin)},{nameof(UserRole.Teacher)}";

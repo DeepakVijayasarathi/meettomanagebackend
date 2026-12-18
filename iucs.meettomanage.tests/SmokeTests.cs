@@ -3958,6 +3958,196 @@ namespace iucs.meettomanage.tests
         }
 
         [Fact]
+        public async Task Menu_ModuleAccess_EnforcesDisabledStateWithinUsersPortal()
+        {
+            var admin = await _db.SeedUserAsync($"feature-admin-{Guid.NewGuid():N}@test.com", "x", UserRole.Admin);
+            _db.Context.MenuItems.AddRange(
+                new domain.Entities.Navigation.MenuItem
+                {
+                    Portal = "admin", Label = "Courses", Path = "/admin/courses", Icon = "BookOpen",
+                    SectionOrder = 1, SortOrder = 0, IsActive = false,
+                    RequiredModule = PermissionModule.CourseBatchManagement.ToString(),
+                },
+                new domain.Entities.Navigation.MenuItem
+                {
+                    // The same module being active in another portal must not enable it for Admins.
+                    Portal = "teacher", Label = "Classes", Path = "/teacher/classes", Icon = "BookOpen",
+                    SectionOrder = 1, SortOrder = 0, IsActive = true,
+                    RequiredModule = PermissionModule.CourseBatchManagement.ToString(),
+                });
+            await _db.Context.SaveChangesAsync();
+
+            var service = CreateMenuService();
+            Assert.False(await service.IsModuleEnabledForUserAsync(
+                admin.Id, UserRole.Admin, PermissionModule.CourseBatchManagement.ToString()));
+
+            var adminCourse = await _db.Context.MenuItems.SingleAsync(m => m.Path == "/admin/courses");
+            adminCourse.IsActive = true;
+            await _db.Context.SaveChangesAsync();
+
+            Assert.True(await service.IsModuleEnabledForUserAsync(
+                admin.Id, UserRole.Admin, PermissionModule.CourseBatchManagement.ToString()));
+            Assert.True(await service.IsModuleEnabledForUserAsync(
+                admin.Id, UserRole.Admin, PermissionModule.SystemMonitoring.ToString()));
+        }
+
+        [Fact]
+        public async Task Menu_DisabledFeature_RejectsPermissionProtectedApi()
+        {
+            var admin = await _db.SeedUserAsync($"feature-api-{Guid.NewGuid():N}@test.com", "x", UserRole.Admin);
+            _db.Context.MenuItems.Add(new domain.Entities.Navigation.MenuItem
+            {
+                Portal = "admin", Label = "Courses", Path = "/admin/courses", Icon = "BookOpen",
+                IsActive = false, RequiredModule = PermissionModule.CourseBatchManagement.ToString(),
+            });
+            await _db.Context.SaveChangesAsync();
+
+            var context = new Microsoft.AspNetCore.Http.DefaultHttpContext
+            {
+                User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+                [
+                    new(System.Security.Claims.ClaimTypes.NameIdentifier, admin.Id.ToString()),
+                    new(System.Security.Claims.ClaimTypes.Role, nameof(UserRole.Admin)),
+                ], "test")),
+            };
+            Microsoft.AspNetCore.Http.EndpointHttpContextExtensions.SetEndpoint(context, new Microsoft.AspNetCore.Http.Endpoint(
+                _ => Task.CompletedTask,
+                new Microsoft.AspNetCore.Http.EndpointMetadataCollection(
+                    new iucs.meettomanage.api.Auth.HasPermissionAttribute(PermissionModule.CourseBatchManagement, PermissionAction.View)),
+                "courses-api"));
+            var called = false;
+            var middleware = new iucs.meettomanage.api.Auth.AcademyFeatureAccessMiddleware(_ =>
+            {
+                called = true;
+                return Task.CompletedTask;
+            });
+
+            await Assert.ThrowsAsync<ForbiddenException>(() => middleware.InvokeAsync(context, CreateMenuService()));
+            Assert.False(called);
+        }
+
+        [Fact]
+        public async Task Menu_DisabledFeature_RejectsRoleOnlyPathProtectedApi()
+        {
+            var teacher = await _db.SeedUserAsync($"feature-path-{Guid.NewGuid():N}@test.com", "x", UserRole.Teacher);
+            _db.Context.MenuItems.Add(new domain.Entities.Navigation.MenuItem
+            {
+                Portal = "teacher", Label = "Homework", Path = "/teacher/homework", Icon = "BookOpenCheck",
+                IsActive = false, RequiredModule = PermissionModule.SessionCalendarManagement.ToString(),
+            });
+            await _db.Context.SaveChangesAsync();
+
+            var context = new Microsoft.AspNetCore.Http.DefaultHttpContext
+            {
+                User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+                [
+                    new(System.Security.Claims.ClaimTypes.NameIdentifier, teacher.Id.ToString()),
+                    new(System.Security.Claims.ClaimTypes.Role, nameof(UserRole.Teacher)),
+                ], "test")),
+            };
+            Microsoft.AspNetCore.Http.EndpointHttpContextExtensions.SetEndpoint(context, new Microsoft.AspNetCore.Http.Endpoint(
+                _ => Task.CompletedTask,
+                new Microsoft.AspNetCore.Http.EndpointMetadataCollection(
+                    new iucs.meettomanage.api.Auth.AcademyFeaturePathAttribute("homework")),
+                "homework-api"));
+            var middleware = new iucs.meettomanage.api.Auth.AcademyFeatureAccessMiddleware(_ => Task.CompletedTask);
+
+            await Assert.ThrowsAsync<ForbiddenException>(() => middleware.InvokeAsync(context, CreateMenuService()));
+        }
+
+        [Fact]
+        public async Task Menu_BulkAccess_UpdatesDependentModuleAtomically()
+        {
+            var first = new domain.Entities.Navigation.MenuItem
+            {
+                Portal = "admin", Label = "Courses", Path = "/admin/courses", Icon = "BookOpen",
+                IsActive = true, RequiredModule = PermissionModule.CourseBatchManagement.ToString(),
+            };
+            var second = new domain.Entities.Navigation.MenuItem
+            {
+                Portal = "admin", Label = "Batches", Path = "/admin/batches", Icon = "Layers",
+                IsActive = true, RequiredModule = PermissionModule.CourseBatchManagement.ToString(),
+            };
+            _db.Context.MenuItems.AddRange(first, second);
+            await _db.Context.SaveChangesAsync();
+
+            await CreateMenuService().UpdateAccessAsync(new BulkMenuAccessRequest
+            {
+                Items = [new BulkMenuAccessChange { Id = first.Id, IsActive = false }],
+            });
+
+            Assert.False((await _db.Context.MenuItems.FindAsync(first.Id))!.IsActive);
+            Assert.False((await _db.Context.MenuItems.FindAsync(second.Id))!.IsActive);
+        }
+
+        [Fact]
+        public async Task Menu_Schedule_HidesFeatureOutsideConfiguredWindow()
+        {
+            var admin = await _db.SeedUserAsync($"feature-schedule-{Guid.NewGuid():N}@test.com", "x", UserRole.Admin);
+            _db.Context.MenuItems.Add(new domain.Entities.Navigation.MenuItem
+            {
+                Portal = "admin", Label = "Future Courses", Path = "/admin/future-courses", Icon = "BookOpen",
+                IsActive = true, ActiveFromUtc = DateTime.UtcNow.AddHours(1),
+                RequiredModule = PermissionModule.CourseBatchManagement.ToString(),
+            });
+            await _db.Context.SaveChangesAsync();
+
+            var menu = await CreateMenuService().GetForUserAsync(admin.Id, UserRole.Admin, []);
+            Assert.DoesNotContain(menu, item => item.Path == "/admin/future-courses");
+        }
+
+        [Fact]
+        public async Task Menu_RequiredRecoveryControls_CannotBeDisabledOrDeleted()
+        {
+            var settings = new domain.Entities.Navigation.MenuItem
+            {
+                Portal = "admin", Label = "Settings", Path = "/admin/settings", Icon = "Settings",
+                IsActive = true, RequiredModule = PermissionModule.Settings.ToString(),
+            };
+            _db.Context.MenuItems.Add(settings);
+            await _db.Context.SaveChangesAsync();
+            var service = CreateMenuService();
+
+            var request = new SaveMenuItemRequest
+            {
+                Portal = "admin", Label = settings.Label, Path = settings.Path, Icon = settings.Icon,
+                IsActive = false, RequiredModule = settings.RequiredModule,
+            };
+            await Assert.ThrowsAsync<DomainValidationException>(() => service.UpdateAsync(settings.Id, request));
+            request.IsActive = true;
+            request.ActiveUntilUtc = DateTime.UtcNow.AddHours(1);
+            await Assert.ThrowsAsync<DomainValidationException>(() => service.UpdateAsync(settings.Id, request));
+            await Assert.ThrowsAsync<DomainValidationException>(() => service.DeleteAsync(settings.Id));
+        }
+
+        [Fact]
+        public async Task Menu_EnablementChange_AuditContainsActorPortalAndPreviousValue()
+        {
+            var actor = await _db.SeedUserAsync($"feature-auditor-{Guid.NewGuid():N}@test.com", "x", UserRole.Admin);
+            _db.CurrentUser.UserId = actor.Id;
+            var service = CreateMenuService();
+            var created = await service.CreateAsync(new SaveMenuItemRequest
+            {
+                Portal = "teacher", Label = "Optional Resources", Path = "/teacher/optional-resources",
+                Icon = "FolderOpen", IsActive = true,
+            });
+
+            await service.UpdateAsync(created.Id, new SaveMenuItemRequest
+            {
+                Portal = created.Portal, Label = created.Label, Path = created.Path,
+                Icon = created.Icon, IsActive = false,
+                DisabledMessage = "Contact the academy administrator.",
+            });
+
+            var audit = await _auditLog.ListAsync(nameof(domain.Entities.Navigation.MenuItem), AuditAction.Update, 1, 20);
+            var entry = Assert.Single(audit.Items, item => item.EntityId == created.Id.ToString());
+            Assert.Equal(actor.Id, entry.ActorUserId);
+            Assert.Contains("\"portal\":\"teacher\"", entry.ChangesJson);
+            Assert.Contains("\"previousIsActive\":true", entry.ChangesJson);
+            Assert.Contains("\"newIsActive\":false", entry.ChangesJson);
+        }
+
+        [Fact]
         public async Task Menu_ExecutiveRole_ResolvesOwnPortal_AndShowsAdminAndManagementItemsByPermission()
         {
             // The "admin-management" persona: a Sub Admin whose RoleDefinition.DefaultRoute is

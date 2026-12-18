@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using iucs.meettomanage.api.Auth;
 using iucs.meettomanage.application.Common;
 using iucs.meettomanage.application.Dto.Billing;
 using iucs.meettomanage.application.Dto.Enrollment;
@@ -49,12 +50,14 @@ namespace iucs.meettomanage.api.Controllers
 
         /// <summary>A child's details + preferred class schedule (pre-filled with what the centre already has).</summary>
         [HttpGet("children/{childId:guid}/schedule-preference")]
+        [AcademyFeaturePath("schedule")]
         public async Task<ActionResult<ChildSchedulePreferenceDto>> GetSchedulePreference(Guid childId, CancellationToken cancellationToken)
         {
             return Ok(await _schedulePreferences.GetForParentAsync(UserId(), childId, cancellationToken));
         }
 
         [HttpPut("children/{childId:guid}/schedule-preference")]
+        [AcademyFeaturePath("schedule")]
         public async Task<ActionResult<ChildSchedulePreferenceDto>> SaveSchedulePreference(
             Guid childId, SaveChildSchedulePreferenceRequest request, CancellationToken cancellationToken)
         {
@@ -72,6 +75,7 @@ namespace iucs.meettomanage.api.Controllers
         }
 
         [HttpGet("schedule")]
+        [AcademyFeaturePath("schedule")]
         public async Task<ActionResult<IReadOnlyList<ClassSessionDto>>> Schedule(
             [FromQuery] DateTime fromUtc,
             [FromQuery] DateTime toUtc,
@@ -82,6 +86,7 @@ namespace iucs.meettomanage.api.Controllers
 
         /// <summary>Granted resources; returns 400 with the Pay Now message while fee-suspended.</summary>
         [HttpGet("resources")]
+        [AcademyFeaturePath("resources")]
         public async Task<ActionResult<IReadOnlyList<ResourceDto>>> Resources(CancellationToken cancellationToken)
         {
             return Ok(await _parentPortal.GetResourcesAsync(UserId(), cancellationToken));
@@ -189,6 +194,7 @@ namespace iucs.meettomanage.api.Controllers
 
         /// <summary>Non-expired recordings for a session, once the caller's own child is confirmed enrolled in its batch.</summary>
         [HttpGet("sessions/{sessionId:guid}/recordings")]
+        [AcademyFeaturePath("recordings")]
         public async Task<ActionResult<IReadOnlyList<SessionRecordingDto>>> SessionRecordings(
             Guid sessionId,
             CancellationToken cancellationToken)
@@ -201,6 +207,7 @@ namespace iucs.meettomanage.api.Controllers
         /// per-session endpoint above once for every completed session (the N+1 shape already
         /// found and fixed on the admin and teacher Recordings pages).</summary>
         [HttpGet("recordings")]
+        [AcademyFeaturePath("recordings")]
         public async Task<ActionResult<IReadOnlyList<ParentRecordingDto>>> MyRecordings(CancellationToken cancellationToken)
         {
             return Ok(await _parentPortal.GetMyRecordingsAsync(UserId(), cancellationToken));
@@ -212,6 +219,7 @@ namespace iucs.meettomanage.api.Controllers
         /// player has no download button. Video bytes come straight from object storage.
         /// </summary>
         [HttpGet("resources/{id:guid}/play")]
+        [AcademyFeaturePath("resources")]
         public async Task<ActionResult<ResourcePlaybackDto>> PlayResource(
             Guid id,
             [FromServices] IResourceService resourceService,
@@ -238,6 +246,7 @@ namespace iucs.meettomanage.api.Controllers
 
         /// <summary>Grant-checked worksheet download (books stay view-only).</summary>
         [HttpGet("resources/{id:guid}/download")]
+        [AcademyFeaturePath("resources")]
         public async Task<IActionResult> DownloadResource(
             Guid id,
             [FromServices] IResourceService resourceService,

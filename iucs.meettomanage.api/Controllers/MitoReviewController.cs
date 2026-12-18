@@ -16,6 +16,7 @@ namespace iucs.meettomanage.api.Controllers;
 [Route("api/mito-review")]
 [RequiresAi]
 [Authorize(Roles = $"{nameof(UserRole.Admin)},{nameof(UserRole.SubAdmin)},{nameof(UserRole.Teacher)}")]
+[AcademyFeaturePath("mito-review", "mito-insights")]
 public class MitoReviewController(IMitoUsageService usage, ISettingsService settings) : ControllerBase
 {
     [HttpGet("insights")]

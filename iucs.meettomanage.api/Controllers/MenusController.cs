@@ -12,6 +12,7 @@ namespace iucs.meettomanage.api.Controllers
 {
     [ApiController]
     [Route("api/menus")]
+    [IgnoreAcademyFeature]
     public class MenusController : ControllerBase
     {
         private readonly IMenuService _menuService;
@@ -91,6 +92,15 @@ namespace iucs.meettomanage.api.Controllers
             CancellationToken cancellationToken)
         {
             return Ok(await _menuService.UpdateAsync(id, request, cancellationToken));
+        }
+
+        [HttpPut("access")]
+        [HasPermission(PermissionModule.Settings, PermissionAction.Edit)]
+        public async Task<ActionResult<IReadOnlyList<MenuItemDto>>> UpdateAccess(
+            BulkMenuAccessRequest request,
+            CancellationToken cancellationToken)
+        {
+            return Ok(await _menuService.UpdateAccessAsync(request, cancellationToken));
         }
 
         [HttpDelete("{id:guid}")]

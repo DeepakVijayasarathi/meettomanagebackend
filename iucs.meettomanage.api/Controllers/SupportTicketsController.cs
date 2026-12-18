@@ -14,6 +14,7 @@ namespace iucs.meettomanage.api.Controllers
     /// </summary>
     [ApiController]
     [Route("api/support-tickets")]
+    [AcademyFeaturePath("support", "support-tickets")]
     public class SupportTicketsController : ControllerBase
     {
         private readonly ISupportTicketService _tickets;

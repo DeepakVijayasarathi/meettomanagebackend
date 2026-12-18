@@ -22,6 +22,14 @@ namespace iucs.meettomanage.application.Dto.Navigation
 
         public bool IsActive { get; set; }
 
+        public bool ConfiguredIsActive { get; set; }
+
+        public DateTime? ActiveFromUtc { get; set; }
+
+        public DateTime? ActiveUntilUtc { get; set; }
+
+        public string? DisabledMessage { get; set; }
+
         public string? RequiredModule { get; set; }
     }
 
@@ -53,6 +61,32 @@ namespace iucs.meettomanage.application.Dto.Navigation
 
         public bool IsActive { get; set; } = true;
 
+        public DateTime? ActiveFromUtc { get; set; }
+
+        public DateTime? ActiveUntilUtc { get; set; }
+
+        [MaxLength(300)]
+        public string? DisabledMessage { get; set; }
+
         public string? RequiredModule { get; set; }
+    }
+
+    public class BulkMenuAccessRequest
+    {
+        [Required]
+        [MinLength(1)]
+        [MaxLength(500)]
+        public List<BulkMenuAccessChange> Items { get; set; } = [];
+    }
+
+    public class BulkMenuAccessChange
+    {
+        public Guid Id { get; set; }
+
+        public bool IsActive { get; set; }
+
+        public DateTime? ActiveFromUtc { get; set; }
+
+        public DateTime? ActiveUntilUtc { get; set; }
     }
 }

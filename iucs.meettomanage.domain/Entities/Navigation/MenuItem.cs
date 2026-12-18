@@ -39,6 +39,14 @@ namespace iucs.meettomanage.domain.Entities.Navigation
         /// <summary>Inactive items stay configured but disappear from the sidebar.</summary>
         public bool IsActive { get; set; } = true;
 
+        /// <summary>Optional UTC window for automatically activating/deactivating the feature.</summary>
+        public DateTime? ActiveFromUtc { get; set; }
+
+        public DateTime? ActiveUntilUtc { get; set; }
+
+        [MaxLength(300)]
+        public string? DisabledMessage { get; set; }
+
         /// <summary>Optional module gate: Sub Admins only see the item when granted View on this
         /// module. A PermissionModuleDefinition.Key — built-in enum name or a custom module.</summary>
         [MaxLength(64)]

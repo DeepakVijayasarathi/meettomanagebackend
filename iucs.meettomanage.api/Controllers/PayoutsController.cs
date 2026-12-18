@@ -35,6 +35,7 @@ namespace iucs.meettomanage.api.Controllers
         /// <summary>Visibility rule: a teacher sees only their own payouts.</summary>
         [HttpGet("mine")]
         [Authorize(Roles = nameof(UserRole.Teacher))]
+        [AcademyFeaturePath("payout")]
         public async Task<ActionResult<IReadOnlyList<PayoutDto>>> Mine(CancellationToken cancellationToken)
         {
             var userId = Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
@@ -44,6 +45,7 @@ namespace iucs.meettomanage.api.Controllers
         /// <summary>"My Earnings": batch-wise breakdown (rate per class, classes taken, total) for one month, defaulting to the current month.</summary>
         [HttpGet("mine/summary")]
         [Authorize(Roles = nameof(UserRole.Teacher))]
+        [AcademyFeaturePath("payout")]
         public async Task<ActionResult<TeacherEarningsSummaryDto>> MineSummary(
             [FromQuery] int? year, [FromQuery] int? month, CancellationToken cancellationToken)
         {

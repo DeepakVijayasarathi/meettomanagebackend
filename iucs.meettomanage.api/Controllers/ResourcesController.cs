@@ -64,6 +64,7 @@ namespace iucs.meettomanage.api.Controllers
         /// <summary>Teacher portal: resources tied to the signed-in teacher's own batches/courses.</summary>
         [HttpGet("mine")]
         [Authorize(Roles = nameof(UserRole.Teacher))]
+        [AcademyFeaturePath("resources")]
         public async Task<ActionResult<IReadOnlyList<ResourceDto>>> Mine(
             [FromQuery] ResourceType? type,
             CancellationToken cancellationToken)
@@ -75,6 +76,7 @@ namespace iucs.meettomanage.api.Controllers
         /// <summary>Teacher portal: upload a resource to one of the teacher's own batches.</summary>
         [HttpPost("mine")]
         [Authorize(Roles = nameof(UserRole.Teacher))]
+        [AcademyFeaturePath("resources")]
         [RequestSizeLimit(MaxUploadBytes)]
         public async Task<ActionResult<ResourceDto>> UploadMine(
             [FromForm] CreateResourceRequest request,
@@ -100,6 +102,7 @@ namespace iucs.meettomanage.api.Controllers
         /// <summary>Teacher portal: download a resource the teacher owns (403 otherwise).</summary>
         [HttpGet("{id:guid}/mine/download")]
         [Authorize(Roles = nameof(UserRole.Teacher))]
+        [AcademyFeaturePath("resources")]
         public async Task<IActionResult> DownloadMine(Guid id, CancellationToken cancellationToken)
         {
             var userId = Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);

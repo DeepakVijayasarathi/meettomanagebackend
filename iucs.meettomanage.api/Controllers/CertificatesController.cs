@@ -16,6 +16,7 @@ namespace iucs.meettomanage.api.Controllers;
 /// </summary>
 [ApiController]
 [Route("api/certificates")]
+[AcademyFeaturePath("certificates")]
 public class CertificatesController(ICertificateService certificates, ISettingsService settings, IConfiguration configuration) : ControllerBase
 {
     [HttpGet]

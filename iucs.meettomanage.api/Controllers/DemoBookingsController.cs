@@ -84,6 +84,7 @@ namespace iucs.meettomanage.api.Controllers
         /// <summary>Mandatory post-demo feedback, submitted by the teacher who ran the demo.</summary>
         [HttpPost("{id:guid}/feedback")]
         [Authorize(Roles = nameof(UserRole.Teacher))]
+        [AcademyFeaturePath("demo-feedback")]
         public async Task<ActionResult<DemoFeedbackDto>> SubmitFeedback(
             Guid id,
             SubmitDemoFeedbackRequest request,
@@ -96,6 +97,7 @@ namespace iucs.meettomanage.api.Controllers
         /// <summary>Demo bookings assigned to the signed-in teacher.</summary>
         [HttpGet("mine")]
         [Authorize(Roles = nameof(UserRole.Teacher))]
+        [AcademyFeaturePath("demo-feedback")]
         public async Task<ActionResult<IReadOnlyList<DemoBookingDto>>> Mine(CancellationToken cancellationToken)
         {
             var userId = Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
@@ -105,6 +107,7 @@ namespace iucs.meettomanage.api.Controllers
         /// <summary>The signed-in teacher's own submitted feedback.</summary>
         [HttpGet("feedback/mine")]
         [Authorize(Roles = nameof(UserRole.Teacher))]
+        [AcademyFeaturePath("demo-feedback")]
         public async Task<ActionResult<IReadOnlyList<DemoFeedbackDto>>> MyFeedback(CancellationToken cancellationToken)
         {
             var userId = Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);

@@ -6793,6 +6793,14 @@ namespace iucs.meettomanage.domain.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<DateTime?>("ActiveFromUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("active_from_utc");
+
+                    b.Property<DateTime?>("ActiveUntilUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("active_until_utc");
+
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at_utc");
@@ -6804,6 +6812,11 @@ namespace iucs.meettomanage.domain.Migrations
                     b.Property<DateTime?>("DeletedAtUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("deleted_at_utc");
+
+                    b.Property<string>("DisabledMessage")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("disabled_message");
 
                     b.Property<string>("Icon")
                         .IsRequired()
