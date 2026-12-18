@@ -56,6 +56,8 @@ namespace iucs.meettomanage.domain.Data
         public DbSet<LeaveCancellationReport> LeaveCancellationReports => Set<LeaveCancellationReport>();
         public DbSet<LeaveRequestSession> LeaveRequestSessions => Set<LeaveRequestSession>();
         public DbSet<LeaveAllowance> LeaveAllowances => Set<LeaveAllowance>();
+        public DbSet<CurriculumItem> CurriculumItems => Set<CurriculumItem>();
+        public DbSet<StudentCurriculumProgress> StudentCurriculumProgress => Set<StudentCurriculumProgress>();
 
         // Sessions
         public DbSet<ClassSession> ClassSessions => Set<ClassSession>();
@@ -120,6 +122,10 @@ namespace iucs.meettomanage.domain.Data
         public DbSet<MarketingChatMessage> MarketingChatMessages => Set<MarketingChatMessage>();
         public DbSet<Review> Reviews => Set<Review>();
         public DbSet<ReviewRequest> ReviewRequests => Set<ReviewRequest>();
+        public DbSet<ReferralProgram> ReferralPrograms => Set<ReferralProgram>();
+        public DbSet<Referral> Referrals => Set<Referral>();
+        public DbSet<ReferralLedgerEntry> ReferralLedgerEntries => Set<ReferralLedgerEntry>();
+        public DbSet<ReferralPayout> ReferralPayouts => Set<ReferralPayout>();
 
         // Billing
         public DbSet<PaymentAccount> PaymentAccounts => Set<PaymentAccount>();
@@ -129,6 +135,10 @@ namespace iucs.meettomanage.domain.Data
         public DbSet<PaymentTransaction> PaymentTransactions => Set<PaymentTransaction>();
         public DbSet<Refund> Refunds => Set<Refund>();
         public DbSet<FeeSuspension> FeeSuspensions => Set<FeeSuspension>();
+        public DbSet<InstallmentPlan> InstallmentPlans => Set<InstallmentPlan>();
+        public DbSet<InstallmentSchedule> InstallmentSchedules => Set<InstallmentSchedule>();
+        public DbSet<PaymentAllocation> PaymentAllocations => Set<PaymentAllocation>();
+        public DbSet<CurrencySettlement> CurrencySettlements => Set<CurrencySettlement>();
 
         // Payouts
         public DbSet<PayoutRate> PayoutRates => Set<PayoutRate>();
@@ -138,6 +148,7 @@ namespace iucs.meettomanage.domain.Data
         public DbSet<StaffPayout> StaffPayouts => Set<StaffPayout>();
 
         public DbSet<PayoutChange> PayoutChanges => Set<PayoutChange>();
+        public DbSet<TeacherCompensationRule> TeacherCompensationRules => Set<TeacherCompensationRule>();
 
         // Resources
         public DbSet<Resource> Resources => Set<Resource>();
@@ -164,6 +175,8 @@ namespace iucs.meettomanage.domain.Data
         public DbSet<StaffLeaveRequest> StaffLeaveRequests => Set<StaffLeaveRequest>();
         public DbSet<EmailTemplate> EmailTemplates => Set<EmailTemplate>();
         public DbSet<ProgressReport> ProgressReports => Set<ProgressReport>();
+        public DbSet<AdmissionCampaign> AdmissionCampaigns => Set<AdmissionCampaign>();
+        public DbSet<AdmissionCampaignRecipient> AdmissionCampaignRecipients => Set<AdmissionCampaignRecipient>();
         public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
         public DbSet<DataDeletionLog> DataDeletionLogs => Set<DataDeletionLog>();
 

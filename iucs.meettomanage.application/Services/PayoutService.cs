@@ -252,6 +252,28 @@ namespace iucs.meettomanage.application.Services
                     .FirstOrDefaultAsync(cancellationToken)
                 : null;
 
+            var courseInfo = session.BatchId.HasValue
+                ? await _unitOfWork.Repository<Batch>().Query()
+                    .Where(b => b.Id == session.BatchId.Value)
+                    .Select(b => new { b.CourseId, b.Course.TotalSessions })
+                    .FirstOrDefaultAsync(cancellationToken)
+                : null;
+
+            // The most specific active formula wins: teacher + course, teacher default,
+            // course default, then centre default. Legacy batch/per-minute rates remain the
+            // fallback, so introducing formula rules never changes existing payroll silently.
+            var payoutCourseId = courseInfo?.CourseId;
+            var formulaRule = await _unitOfWork.Repository<TeacherCompensationRule>().Query()
+                .Where(r => r.IsActive
+                    && (r.TeacherProfileId == session.TeacherProfileId || r.TeacherProfileId == null)
+                    && (r.CourseId == payoutCourseId || r.CourseId == null)
+                    && r.EffectiveFrom <= sessionDate
+                    && (r.EffectiveTo == null || r.EffectiveTo >= sessionDate))
+                .OrderByDescending(r => r.TeacherProfileId != null)
+                .ThenByDescending(r => r.CourseId != null)
+                .ThenByDescending(r => r.EffectiveFrom)
+                .FirstOrDefaultAsync(cancellationToken);
+
             // The rate effective on the session date: the teacher's own rate wins; teachers
             // without one are paid from the centre-wide default card (null teacher). Only
             // when neither exists (and the batch has no flat rate either) does a zero item
@@ -276,7 +298,25 @@ namespace iucs.meettomanage.application.Services
             // dropped connection or early finish doesn't shrink pay on its own (that's what
             // RequiresReview below is for; it flags the case for a human, never changes
             // the amount itself).
-            var sessionRate = batchFlatRate ?? Math.Round((rate?.RatePerMinute ?? 0m) * durationMinutes, 2);
+            decimal? formulaAmount = null;
+            if (formulaRule is not null)
+            {
+                var studentCount = 0;
+                if (formulaRule.Formula == TeacherCompensationFormula.PerStudent && session.BatchId.HasValue)
+                {
+                    studentCount = formulaRule.CountOnlyPresentStudents
+                        ? await _unitOfWork.Repository<SessionAttendance>().Query().CountAsync(a => a.ClassSessionId == session.Id && a.ChildId != null && a.Status == AttendanceStatus.Present, cancellationToken)
+                        : await _unitOfWork.Repository<BatchEnrollment>().Query().CountAsync(e => e.BatchId == session.BatchId && e.Status == EnrollmentStatus.Active, cancellationToken);
+                }
+                formulaAmount = formulaRule.Formula switch
+                {
+                    TeacherCompensationFormula.PerMinute => formulaRule.Rate * durationMinutes,
+                    TeacherCompensationFormula.PerStudent => formulaRule.Rate * studentCount,
+                    TeacherCompensationFormula.PerCourse => formulaRule.Rate / Math.Max(1, courseInfo?.TotalSessions ?? 1),
+                    _ => formulaRule.Rate, // PerClass and PerSession
+                };
+            }
+            var sessionRate = Math.Round(formulaAmount ?? batchFlatRate ?? ((rate?.RatePerMinute ?? 0m) * durationMinutes), 2);
             var amount = type switch
             {
                 PayoutItemType.SessionEarning => sessionRate,
@@ -289,7 +329,7 @@ namespace iucs.meettomanage.application.Services
                 _ => 0m,
             };
 
-            if (rate is null && batchFlatRate is null)
+            if (formulaRule is null && rate is null && batchFlatRate is null)
             {
                 note = string.IsNullOrEmpty(note)
                     ? "No payout rate configured for this teacher."

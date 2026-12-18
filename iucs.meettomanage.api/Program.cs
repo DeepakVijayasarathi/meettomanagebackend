@@ -211,6 +211,7 @@ builder.Services.AddTenantWorker<AbandonedClassCompletionBackgroundService>(tena
 builder.Services.AddTenantWorker<NoShowDetectionBackgroundService>(tenantMode);
 // Batch payment plan reminders: "payment after N sessions" / "payment due on a specific date"
 builder.Services.AddTenantWorker<PaymentPlanReminderBackgroundService>(tenantMode);
+builder.Services.AddTenantWorker<GrowthOperationsBackgroundService>(tenantMode);
 builder.Services.AddTenantWorker<CertificateBackgroundService>(tenantMode);
 builder.Services.AddTenantWorker<WaitlistBackgroundService>(tenantMode);
 // Catches a completed class that never received a recording — auto-record can start

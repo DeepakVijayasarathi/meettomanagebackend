@@ -77,6 +77,7 @@ namespace iucs.meettomanage.application
             services.AddScoped<ISupportTicketService, SupportTicketService>();
             services.AddScoped<IStaffLeaveService, StaffLeaveService>();
             services.AddScoped<IReviewService, ReviewService>();
+            services.AddScoped<IGrowthOperationsService, GrowthOperationsService>();
             return services;
         }
     }

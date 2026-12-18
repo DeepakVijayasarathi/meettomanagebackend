@@ -407,6 +407,93 @@ namespace iucs.meettomanage.domain.Migrations
                     b.ToTable("course_categories");
                 });
 
+            modelBuilder.Entity("iucs.meettomanage.domain.Entities.Academics.CurriculumItem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("CourseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("course_id");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTime?>("DeletedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at_utc");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("description");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<bool>("IsRequired")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_required");
+
+                    b.Property<Guid?>("ParentItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("parent_item_id");
+
+                    b.Property<decimal?>("PassMarkPercent")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("pass_mark_percent");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("integer")
+                        .HasColumnName("sequence");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("title");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("type");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_curriculum_items");
+
+                    b.HasIndex("ParentItemId")
+                        .HasDatabaseName("ix_curriculum_items_parent_item_id");
+
+                    b.HasIndex("CourseId", "ParentItemId", "Sequence")
+                        .IsUnique()
+                        .HasDatabaseName("ix_curriculum_items_course_id_parent_item_id_sequence")
+                        .HasFilter("\"is_deleted\" = FALSE");
+
+                    b.ToTable("curriculum_items");
+                });
+
             modelBuilder.Entity("iucs.meettomanage.domain.Entities.Academics.Department", b =>
                 {
                     b.Property<Guid>("Id")
@@ -836,6 +923,90 @@ namespace iucs.meettomanage.domain.Migrations
                         .HasFilter("\"is_deleted\" = FALSE");
 
                     b.ToTable("leave_request_sessions");
+                });
+
+            modelBuilder.Entity("iucs.meettomanage.domain.Entities.Academics.StudentCurriculumProgress", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("AssessedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("assessed_by_user_id");
+
+                    b.Property<Guid>("ChildId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("child_id");
+
+                    b.Property<DateTime?>("CompletedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("completed_at_utc");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<Guid>("CurriculumItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("curriculum_item_id");
+
+                    b.Property<DateTime?>("DeletedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at_utc");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("notes");
+
+                    b.Property<decimal?>("ScorePercent")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("score_percent");
+
+                    b.Property<DateTime?>("StartedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("started_at_utc");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_student_curriculum_progress");
+
+                    b.HasIndex("AssessedByUserId")
+                        .HasDatabaseName("ix_student_curriculum_progress_assessed_by_user_id");
+
+                    b.HasIndex("CurriculumItemId")
+                        .HasDatabaseName("ix_student_curriculum_progress_curriculum_item_id");
+
+                    b.HasIndex("ChildId", "CurriculumItemId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_student_curriculum_progress_child_id_curriculum_item_id")
+                        .HasFilter("\"is_deleted\" = FALSE");
+
+                    b.ToTable("student_curriculum_progress");
                 });
 
             modelBuilder.Entity("iucs.meettomanage.domain.Entities.Activities.WhiteboardActivityItem", b =>
@@ -1558,6 +1729,107 @@ namespace iucs.meettomanage.domain.Migrations
                     b.ToTable("data_deletion_logs");
                 });
 
+            modelBuilder.Entity("iucs.meettomanage.domain.Entities.Billing.CurrencySettlement", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("ChargedAmount")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("charged_amount");
+
+                    b.Property<string>("ChargedCurrency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasColumnName("charged_currency");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTime?>("DeletedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at_utc");
+
+                    b.Property<decimal>("ExchangeRate")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("exchange_rate");
+
+                    b.Property<decimal>("GatewayFee")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("gateway_fee");
+
+                    b.Property<string>("GatewaySettlementId")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("gateway_settlement_id");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<decimal>("NetSettlementAmount")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("net_settlement_amount");
+
+                    b.Property<Guid>("PaymentTransactionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("payment_transaction_id");
+
+                    b.Property<DateTime?>("SettledAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("settled_at_utc");
+
+                    b.Property<decimal>("SettlementAmount")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("settlement_amount");
+
+                    b.Property<string>("SettlementCurrency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasColumnName("settlement_currency");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("status");
+
+                    b.Property<decimal>("TaxAmount")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("tax_amount");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_currency_settlements");
+
+                    b.HasIndex("PaymentTransactionId")
+                        .HasDatabaseName("ix_currency_settlements_payment_transaction_id");
+
+                    b.ToTable("currency_settlements");
+                });
+
             modelBuilder.Entity("iucs.meettomanage.domain.Entities.Billing.DiscountCode", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1788,6 +2060,141 @@ namespace iucs.meettomanage.domain.Migrations
                         .HasDatabaseName("ix_fee_suspensions_parent_profile_id_status");
 
                     b.ToTable("fee_suspensions");
+                });
+
+            modelBuilder.Entity("iucs.meettomanage.domain.Entities.Billing.InstallmentPlan", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime?>("ActivatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("activated_at_utc");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTime?>("DeletedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at_utc");
+
+                    b.Property<Guid>("InvoiceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("invoice_id");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("notes");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_installment_plans");
+
+                    b.HasIndex("InvoiceId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_installment_plans_invoice_id")
+                        .HasFilter("\"is_deleted\" = FALSE");
+
+                    b.ToTable("installment_plans");
+                });
+
+            modelBuilder.Entity("iucs.meettomanage.domain.Entities.Billing.InstallmentSchedule", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("amount");
+
+                    b.Property<decimal>("AmountPaid")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("amount_paid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTime?>("DeletedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at_utc");
+
+                    b.Property<DateOnly>("DueDate")
+                        .HasColumnType("date")
+                        .HasColumnName("due_date");
+
+                    b.Property<Guid>("InstallmentPlanId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("installment_plan_id");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<DateTime?>("PaidAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("paid_at_utc");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("integer")
+                        .HasColumnName("sequence");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_installment_schedules");
+
+                    b.HasIndex("InstallmentPlanId", "Sequence")
+                        .IsUnique()
+                        .HasDatabaseName("ix_installment_schedules_installment_plan_id_sequence")
+                        .HasFilter("\"is_deleted\" = FALSE");
+
+                    b.ToTable("installment_schedules");
                 });
 
             modelBuilder.Entity("iucs.meettomanage.domain.Entities.Billing.Invoice", b =>
@@ -2097,6 +2504,54 @@ namespace iucs.meettomanage.domain.Migrations
                         .HasFilter("\"is_deleted\" = FALSE");
 
                     b.ToTable("payment_accounts");
+                });
+
+            modelBuilder.Entity("iucs.meettomanage.domain.Entities.Billing.PaymentAllocation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("amount");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<DateTime?>("DeletedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at_utc");
+
+                    b.Property<Guid>("InstallmentScheduleId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("installment_schedule_id");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<Guid>("PaymentTransactionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("payment_transaction_id");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.HasKey("Id")
+                        .HasName("pk_payment_allocations");
+
+                    b.HasIndex("InstallmentScheduleId")
+                        .HasDatabaseName("ix_payment_allocations_installment_schedule_id");
+
+                    b.HasIndex("PaymentTransactionId")
+                        .HasDatabaseName("ix_payment_allocations_payment_transaction_id");
+
+                    b.ToTable("payment_allocations");
                 });
 
             modelBuilder.Entity("iucs.meettomanage.domain.Entities.Billing.PaymentTransaction", b =>
@@ -2409,6 +2864,175 @@ namespace iucs.meettomanage.domain.Migrations
                         .HasFilter("\"is_deleted\" = FALSE");
 
                     b.ToTable("short_links");
+                });
+
+            modelBuilder.Entity("iucs.meettomanage.domain.Entities.Communication.AdmissionCampaign", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<int>("DaysAfterCompletion")
+                        .HasColumnType("integer")
+                        .HasColumnName("days_after_completion");
+
+                    b.Property<int>("DaysBeforeCompletion")
+                        .HasColumnType("integer")
+                        .HasColumnName("days_before_completion");
+
+                    b.Property<DateTime?>("DeletedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at_utc");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)")
+                        .HasColumnName("message");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name");
+
+                    b.Property<Guid?>("NextBatchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("next_batch_id");
+
+                    b.Property<Guid?>("NextCourseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("next_course_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("status");
+
+                    b.Property<string>("Subject")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("subject");
+
+                    b.Property<Guid>("TriggerCourseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("trigger_course_id");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_admission_campaigns");
+
+                    b.HasIndex("NextBatchId")
+                        .HasDatabaseName("ix_admission_campaigns_next_batch_id");
+
+                    b.HasIndex("NextCourseId")
+                        .HasDatabaseName("ix_admission_campaigns_next_course_id");
+
+                    b.HasIndex("TriggerCourseId")
+                        .HasDatabaseName("ix_admission_campaigns_trigger_course_id");
+
+                    b.ToTable("admission_campaigns");
+                });
+
+            modelBuilder.Entity("iucs.meettomanage.domain.Entities.Communication.AdmissionCampaignRecipient", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AdmissionCampaignId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("admission_campaign_id");
+
+                    b.Property<Guid>("ChildId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("child_id");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTime?>("DeletedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at_utc");
+
+                    b.Property<string>("FailureReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("failure_reason");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<Guid>("ParentProfileId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("parent_profile_id");
+
+                    b.Property<DateTime>("ScheduledAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("scheduled_at_utc");
+
+                    b.Property<DateTime?>("SentAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sent_at_utc");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_admission_campaign_recipients");
+
+                    b.HasIndex("ChildId")
+                        .HasDatabaseName("ix_admission_campaign_recipients_child_id");
+
+                    b.HasIndex("ParentProfileId")
+                        .HasDatabaseName("ix_admission_campaign_recipients_parent_profile_id");
+
+                    b.HasIndex("AdmissionCampaignId", "ChildId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_admission_campaign_recipients_admission_campaign_id_child_id")
+                        .HasFilter("\"is_deleted\" = FALSE");
+
+                    b.ToTable("admission_campaign_recipients");
                 });
 
             modelBuilder.Entity("iucs.meettomanage.domain.Entities.Communication.BulkEmailBlast", b =>
@@ -5692,6 +6316,326 @@ namespace iucs.meettomanage.domain.Migrations
                     b.ToTable("platform_demo_requests");
                 });
 
+            modelBuilder.Entity("iucs.meettomanage.domain.Entities.Marketing.Referral", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime?>("ApprovedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("approved_at_utc");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("code");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTime?>("DeletedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at_utc");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<DateTime?>("QualifiedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("qualified_at_utc");
+
+                    b.Property<Guid>("ReferralProgramId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("referral_program_id");
+
+                    b.Property<Guid?>("ReferredParentProfileId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("referred_parent_profile_id");
+
+                    b.Property<Guid>("ReferrerParentProfileId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("referrer_parent_profile_id");
+
+                    b.Property<string>("ReviewNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("review_note");
+
+                    b.Property<string>("Source")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("source");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_referrals");
+
+                    b.HasIndex("Code")
+                        .IsUnique()
+                        .HasDatabaseName("ix_referrals_code")
+                        .HasFilter("\"is_deleted\" = FALSE");
+
+                    b.HasIndex("ReferralProgramId")
+                        .HasDatabaseName("ix_referrals_referral_program_id");
+
+                    b.HasIndex("ReferredParentProfileId")
+                        .HasDatabaseName("ix_referrals_referred_parent_profile_id");
+
+                    b.HasIndex("ReferrerParentProfileId")
+                        .HasDatabaseName("ix_referrals_referrer_parent_profile_id");
+
+                    b.ToTable("referrals");
+                });
+
+            modelBuilder.Entity("iucs.meettomanage.domain.Entities.Marketing.ReferralLedgerEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("amount");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasColumnName("currency");
+
+                    b.Property<DateTime?>("DeletedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at_utc");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("description");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<DateTime>("OccurredAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("occurred_at_utc");
+
+                    b.Property<Guid>("ParentProfileId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("parent_profile_id");
+
+                    b.Property<Guid>("ReferralId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("referral_id");
+
+                    b.Property<Guid?>("ReferralPayoutId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("referral_payout_id");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("type");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_referral_ledger_entries");
+
+                    b.HasIndex("ParentProfileId")
+                        .HasDatabaseName("ix_referral_ledger_entries_parent_profile_id");
+
+                    b.HasIndex("ReferralId")
+                        .HasDatabaseName("ix_referral_ledger_entries_referral_id");
+
+                    b.HasIndex("ReferralPayoutId")
+                        .HasDatabaseName("ix_referral_ledger_entries_referral_payout_id");
+
+                    b.ToTable("referral_ledger_entries");
+                });
+
+            modelBuilder.Entity("iucs.meettomanage.domain.Entities.Marketing.ReferralPayout", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("amount");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasColumnName("currency");
+
+                    b.Property<DateTime?>("DeletedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at_utc");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<DateTime?>("PaidAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("paid_at_utc");
+
+                    b.Property<Guid>("ParentProfileId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("parent_profile_id");
+
+                    b.Property<string>("PaymentReference")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("payment_reference");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_referral_payouts");
+
+                    b.HasIndex("ParentProfileId")
+                        .HasDatabaseName("ix_referral_payouts_parent_profile_id");
+
+                    b.ToTable("referral_payouts");
+                });
+
+            modelBuilder.Entity("iucs.meettomanage.domain.Entities.Marketing.ReferralProgram", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("CashbackAmount")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("cashback_amount");
+
+                    b.Property<decimal?>("CashbackPercent")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("cashback_percent");
+
+                    b.Property<int>("CoolingOffDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("cooling_off_days");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasColumnName("currency");
+
+                    b.Property<DateTime?>("DeletedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at_utc");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<decimal>("MinimumQualifyingPayment")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("minimum_qualifying_payment");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("name");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_referral_programs");
+
+                    b.ToTable("referral_programs");
+                });
+
             modelBuilder.Entity("iucs.meettomanage.domain.Entities.Marketing.Review", b =>
                 {
                     b.Property<Guid>("Id")
@@ -6460,6 +7404,90 @@ namespace iucs.meettomanage.domain.Migrations
                         .HasFilter("\"is_deleted\" = FALSE");
 
                     b.ToTable("staff_payouts");
+                });
+
+            modelBuilder.Entity("iucs.meettomanage.domain.Entities.Payouts.TeacherCompensationRule", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("CountOnlyPresentStudents")
+                        .HasColumnType("boolean")
+                        .HasColumnName("count_only_present_students");
+
+                    b.Property<Guid?>("CourseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("course_id");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasColumnName("currency");
+
+                    b.Property<DateTime?>("DeletedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at_utc");
+
+                    b.Property<DateOnly>("EffectiveFrom")
+                        .HasColumnType("date")
+                        .HasColumnName("effective_from");
+
+                    b.Property<DateOnly?>("EffectiveTo")
+                        .HasColumnType("date")
+                        .HasColumnName("effective_to");
+
+                    b.Property<string>("Formula")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("formula");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<decimal>("Rate")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("rate");
+
+                    b.Property<Guid?>("TeacherProfileId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("teacher_profile_id");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_teacher_compensation_rules");
+
+                    b.HasIndex("CourseId")
+                        .HasDatabaseName("ix_teacher_compensation_rules_course_id");
+
+                    b.HasIndex("TeacherProfileId", "CourseId", "EffectiveFrom")
+                        .HasDatabaseName("ix_teacher_compensation_rules_teacher_profile_id_course_id_eff");
+
+                    b.ToTable("teacher_compensation_rules");
                 });
 
             modelBuilder.Entity("iucs.meettomanage.domain.Entities.Quizzes.QuizQuestion", b =>
@@ -8748,6 +9776,26 @@ namespace iucs.meettomanage.domain.Migrations
                     b.Navigation("Department");
                 });
 
+            modelBuilder.Entity("iucs.meettomanage.domain.Entities.Academics.CurriculumItem", b =>
+                {
+                    b.HasOne("iucs.meettomanage.domain.Entities.Academics.Course", "Course")
+                        .WithMany()
+                        .HasForeignKey("CourseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_curriculum_items_courses_course_id");
+
+                    b.HasOne("iucs.meettomanage.domain.Entities.Academics.CurriculumItem", "ParentItem")
+                        .WithMany()
+                        .HasForeignKey("ParentItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_curriculum_items_curriculum_items_parent_item_id");
+
+                    b.Navigation("Course");
+
+                    b.Navigation("ParentItem");
+                });
+
             modelBuilder.Entity("iucs.meettomanage.domain.Entities.Academics.EnrollmentForm", b =>
                 {
                     b.HasOne("iucs.meettomanage.domain.Entities.Users.Child", "Child")
@@ -8818,6 +9866,35 @@ namespace iucs.meettomanage.domain.Migrations
                     b.Navigation("ClassSession");
 
                     b.Navigation("LeaveRequest");
+                });
+
+            modelBuilder.Entity("iucs.meettomanage.domain.Entities.Academics.StudentCurriculumProgress", b =>
+                {
+                    b.HasOne("iucs.meettomanage.domain.Entities.Users.User", "AssessedByUser")
+                        .WithMany()
+                        .HasForeignKey("AssessedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_student_curriculum_progress_users_assessed_by_user_id");
+
+                    b.HasOne("iucs.meettomanage.domain.Entities.Users.Child", "Child")
+                        .WithMany()
+                        .HasForeignKey("ChildId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_student_curriculum_progress_children_child_id");
+
+                    b.HasOne("iucs.meettomanage.domain.Entities.Academics.CurriculumItem", "CurriculumItem")
+                        .WithMany()
+                        .HasForeignKey("CurriculumItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_student_curriculum_progress_curriculum_items_curriculum_ite");
+
+                    b.Navigation("AssessedByUser");
+
+                    b.Navigation("Child");
+
+                    b.Navigation("CurriculumItem");
                 });
 
             modelBuilder.Entity("iucs.meettomanage.domain.Entities.Activities.WhiteboardActivityItem", b =>
@@ -8976,6 +10053,18 @@ namespace iucs.meettomanage.domain.Migrations
                     b.Navigation("PackagePlan");
                 });
 
+            modelBuilder.Entity("iucs.meettomanage.domain.Entities.Billing.CurrencySettlement", b =>
+                {
+                    b.HasOne("iucs.meettomanage.domain.Entities.Billing.PaymentTransaction", "PaymentTransaction")
+                        .WithMany()
+                        .HasForeignKey("PaymentTransactionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_currency_settlements_payment_transactions_payment_transactio");
+
+                    b.Navigation("PaymentTransaction");
+                });
+
             modelBuilder.Entity("iucs.meettomanage.domain.Entities.Billing.DiscountCode", b =>
                 {
                     b.HasOne("iucs.meettomanage.domain.Entities.Academics.Course", "Course")
@@ -9043,6 +10132,30 @@ namespace iucs.meettomanage.domain.Migrations
                     b.Navigation("Invoice");
 
                     b.Navigation("ParentProfile");
+                });
+
+            modelBuilder.Entity("iucs.meettomanage.domain.Entities.Billing.InstallmentPlan", b =>
+                {
+                    b.HasOne("iucs.meettomanage.domain.Entities.Billing.Invoice", "Invoice")
+                        .WithMany()
+                        .HasForeignKey("InvoiceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_installment_plans_invoices_invoice_id");
+
+                    b.Navigation("Invoice");
+                });
+
+            modelBuilder.Entity("iucs.meettomanage.domain.Entities.Billing.InstallmentSchedule", b =>
+                {
+                    b.HasOne("iucs.meettomanage.domain.Entities.Billing.InstallmentPlan", "InstallmentPlan")
+                        .WithMany("Schedules")
+                        .HasForeignKey("InstallmentPlanId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_installment_schedules_installment_plans_installment_plan_id");
+
+                    b.Navigation("InstallmentPlan");
                 });
 
             modelBuilder.Entity("iucs.meettomanage.domain.Entities.Billing.Invoice", b =>
@@ -9122,6 +10235,27 @@ namespace iucs.meettomanage.domain.Migrations
                     b.Navigation("Department");
                 });
 
+            modelBuilder.Entity("iucs.meettomanage.domain.Entities.Billing.PaymentAllocation", b =>
+                {
+                    b.HasOne("iucs.meettomanage.domain.Entities.Billing.InstallmentSchedule", "InstallmentSchedule")
+                        .WithMany()
+                        .HasForeignKey("InstallmentScheduleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_payment_allocations_installment_schedules_installment_sched");
+
+                    b.HasOne("iucs.meettomanage.domain.Entities.Billing.PaymentTransaction", "PaymentTransaction")
+                        .WithMany()
+                        .HasForeignKey("PaymentTransactionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_payment_allocations_payment_transactions_payment_transaction");
+
+                    b.Navigation("InstallmentSchedule");
+
+                    b.Navigation("PaymentTransaction");
+                });
+
             modelBuilder.Entity("iucs.meettomanage.domain.Entities.Billing.PaymentTransaction", b =>
                 {
                     b.HasOne("iucs.meettomanage.domain.Entities.Billing.Invoice", "Invoice")
@@ -9181,6 +10315,64 @@ namespace iucs.meettomanage.domain.Migrations
                     b.Navigation("Child");
 
                     b.Navigation("PackagePlan");
+
+                    b.Navigation("ParentProfile");
+                });
+
+            modelBuilder.Entity("iucs.meettomanage.domain.Entities.Communication.AdmissionCampaign", b =>
+                {
+                    b.HasOne("iucs.meettomanage.domain.Entities.Academics.Batch", "NextBatch")
+                        .WithMany()
+                        .HasForeignKey("NextBatchId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_admission_campaigns_batches_next_batch_id");
+
+                    b.HasOne("iucs.meettomanage.domain.Entities.Academics.Course", "NextCourse")
+                        .WithMany()
+                        .HasForeignKey("NextCourseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_admission_campaigns_courses_next_course_id");
+
+                    b.HasOne("iucs.meettomanage.domain.Entities.Academics.Course", "TriggerCourse")
+                        .WithMany()
+                        .HasForeignKey("TriggerCourseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_admission_campaigns_courses_trigger_course_id");
+
+                    b.Navigation("NextBatch");
+
+                    b.Navigation("NextCourse");
+
+                    b.Navigation("TriggerCourse");
+                });
+
+            modelBuilder.Entity("iucs.meettomanage.domain.Entities.Communication.AdmissionCampaignRecipient", b =>
+                {
+                    b.HasOne("iucs.meettomanage.domain.Entities.Communication.AdmissionCampaign", "AdmissionCampaign")
+                        .WithMany()
+                        .HasForeignKey("AdmissionCampaignId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_admission_campaign_recipients_admission_campaigns_admission");
+
+                    b.HasOne("iucs.meettomanage.domain.Entities.Users.Child", "Child")
+                        .WithMany()
+                        .HasForeignKey("ChildId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_admission_campaign_recipients_children_child_id");
+
+                    b.HasOne("iucs.meettomanage.domain.Entities.Users.ParentProfile", "ParentProfile")
+                        .WithMany()
+                        .HasForeignKey("ParentProfileId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_admission_campaign_recipients_parent_profiles_parent_profile");
+
+                    b.Navigation("AdmissionCampaign");
+
+                    b.Navigation("Child");
 
                     b.Navigation("ParentProfile");
                 });
@@ -9575,6 +10767,76 @@ namespace iucs.meettomanage.domain.Migrations
                     b.Navigation("Prospect");
                 });
 
+            modelBuilder.Entity("iucs.meettomanage.domain.Entities.Marketing.Referral", b =>
+                {
+                    b.HasOne("iucs.meettomanage.domain.Entities.Marketing.ReferralProgram", "ReferralProgram")
+                        .WithMany()
+                        .HasForeignKey("ReferralProgramId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_referrals_referral_programs_referral_program_id");
+
+                    b.HasOne("iucs.meettomanage.domain.Entities.Users.ParentProfile", "ReferredParentProfile")
+                        .WithMany()
+                        .HasForeignKey("ReferredParentProfileId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_referrals_parent_profiles_referred_parent_profile_id");
+
+                    b.HasOne("iucs.meettomanage.domain.Entities.Users.ParentProfile", "ReferrerParentProfile")
+                        .WithMany()
+                        .HasForeignKey("ReferrerParentProfileId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_referrals_parent_profiles_referrer_parent_profile_id");
+
+                    b.Navigation("ReferralProgram");
+
+                    b.Navigation("ReferredParentProfile");
+
+                    b.Navigation("ReferrerParentProfile");
+                });
+
+            modelBuilder.Entity("iucs.meettomanage.domain.Entities.Marketing.ReferralLedgerEntry", b =>
+                {
+                    b.HasOne("iucs.meettomanage.domain.Entities.Users.ParentProfile", "ParentProfile")
+                        .WithMany()
+                        .HasForeignKey("ParentProfileId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_referral_ledger_entries_parent_profiles_parent_profile_id");
+
+                    b.HasOne("iucs.meettomanage.domain.Entities.Marketing.Referral", "Referral")
+                        .WithMany()
+                        .HasForeignKey("ReferralId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_referral_ledger_entries_referrals_referral_id");
+
+                    b.HasOne("iucs.meettomanage.domain.Entities.Marketing.ReferralPayout", "ReferralPayout")
+                        .WithMany()
+                        .HasForeignKey("ReferralPayoutId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_referral_ledger_entries_referral_payouts_referral_payout_id");
+
+                    b.Navigation("ParentProfile");
+
+                    b.Navigation("Referral");
+
+                    b.Navigation("ReferralPayout");
+                });
+
+            modelBuilder.Entity("iucs.meettomanage.domain.Entities.Marketing.ReferralPayout", b =>
+                {
+                    b.HasOne("iucs.meettomanage.domain.Entities.Users.ParentProfile", "ParentProfile")
+                        .WithMany()
+                        .HasForeignKey("ParentProfileId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_referral_payouts_parent_profiles_parent_profile_id");
+
+                    b.Navigation("ParentProfile");
+                });
+
             modelBuilder.Entity("iucs.meettomanage.domain.Entities.Notes.FloatingNote", b =>
                 {
                     b.HasOne("iucs.meettomanage.domain.Entities.Users.User", "User")
@@ -9671,6 +10933,25 @@ namespace iucs.meettomanage.domain.Migrations
                         .HasConstraintName("fk_staff_payouts_users_user_id");
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("iucs.meettomanage.domain.Entities.Payouts.TeacherCompensationRule", b =>
+                {
+                    b.HasOne("iucs.meettomanage.domain.Entities.Academics.Course", "Course")
+                        .WithMany()
+                        .HasForeignKey("CourseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_teacher_compensation_rules_courses_course_id");
+
+                    b.HasOne("iucs.meettomanage.domain.Entities.Users.TeacherProfile", "TeacherProfile")
+                        .WithMany()
+                        .HasForeignKey("TeacherProfileId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_teacher_compensation_rules_teacher_profiles_teacher_profile_");
+
+                    b.Navigation("Course");
+
+                    b.Navigation("TeacherProfile");
                 });
 
             modelBuilder.Entity("iucs.meettomanage.domain.Entities.Quizzes.QuizQuestion", b =>
@@ -10179,6 +11460,11 @@ namespace iucs.meettomanage.domain.Migrations
             modelBuilder.Entity("iucs.meettomanage.domain.Entities.Admission.DemoBooking", b =>
                 {
                     b.Navigation("Participants");
+                });
+
+            modelBuilder.Entity("iucs.meettomanage.domain.Entities.Billing.InstallmentPlan", b =>
+                {
+                    b.Navigation("Schedules");
                 });
 
             modelBuilder.Entity("iucs.meettomanage.domain.Entities.Billing.Invoice", b =>
