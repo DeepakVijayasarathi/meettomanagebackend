@@ -9,6 +9,8 @@ using iucs.meettomanage.domain.Entities.Auditing;
 using iucs.meettomanage.domain.Entities.Billing;
 using iucs.meettomanage.domain.Entities.Common;
 using iucs.meettomanage.domain.Entities.Communication;
+using iucs.meettomanage.domain.Entities.Learning;
+using iucs.meettomanage.domain.Entities.Marketing;
 using iucs.meettomanage.domain.Entities.Notes;
 using iucs.meettomanage.domain.Entities.Resources;
 using iucs.meettomanage.domain.Entities.Sessions;
@@ -168,11 +170,23 @@ namespace iucs.meettomanage.application.Services
 
             if (invoiceIds.Count > 0)
             {
+                await Track<DiscountRedemption>(r => invoiceIds.Contains(r.InvoiceId), "DiscountRedemption", "Discount redemptions");
+
+                var planIds = await _unitOfWork.Repository<InstallmentPlan>().Query().IgnoreQueryFilters()
+                    .Where(x => invoiceIds.Contains(x.InvoiceId)).Select(x => x.Id).ToListAsync(cancellationToken);
+                var scheduleIds = await _unitOfWork.Repository<InstallmentSchedule>().Query().IgnoreQueryFilters()
+                    .Where(x => planIds.Contains(x.InstallmentPlanId)).Select(x => x.Id).ToListAsync(cancellationToken);
+                await Track<PaymentAllocation>(a => scheduleIds.Contains(a.InstallmentScheduleId), "PaymentAllocation", "Installment payments");
+                await Track<InstallmentSchedule>(x => scheduleIds.Contains(x.Id), "InstallmentSchedule", "Installment due dates");
+                await Track<InstallmentPlan>(x => planIds.Contains(x.Id), "InstallmentPlan", "Installment plans");
+
                 var txnIds = await _unitOfWork.Repository<PaymentTransaction>().Query()
                     .Where(t => invoiceIds.Contains(t.InvoiceId)).Select(t => t.Id).ToListAsync(cancellationToken);
 
                 if (txnIds.Count > 0)
                 {
+                    await Track<PaymentAllocation>(a => txnIds.Contains(a.PaymentTransactionId), "PaymentAllocation", "Installment payments");
+                    await Track<CurrencySettlement>(x => txnIds.Contains(x.PaymentTransactionId), "CurrencySettlement", "Currency settlements");
                     await Track<Refund>(r => txnIds.Contains(r.PaymentTransactionId), "Refund", "Refunds");
                     await Track<PaymentTransaction>(t => txnIds.Contains(t.Id), "PaymentTransaction", "Payment transactions");
                 }
@@ -183,6 +197,18 @@ namespace iucs.meettomanage.application.Services
                 }
 
                 await Track<Invoice>(i => invoiceIds.Contains(i.Id), "Invoice", "Invoices");
+            }
+
+            if (!dryRun)
+            {
+                // A family-level invoice (ChildId null) can still bill this child's subscription;
+                // it survives a student delete, so only the reference goes.
+                var subscriptionIds = await _unitOfWork.Repository<Subscription>().Query().IgnoreQueryFilters()
+                    .Where(s => s.ChildId == childId).Select(s => s.Id).ToListAsync(cancellationToken);
+                await _unitOfWork.Repository<Invoice>().ExecuteUpdateAsync(
+                    i => i.SubscriptionId != null && subscriptionIds.Contains(i.SubscriptionId!.Value),
+                    s => s.SetProperty(i => i.SubscriptionId, (Guid?)null).SetProperty(i => i.UpdatedAtUtc, DateTime.UtcNow).SetProperty(i => i.UpdatedBy, deletedByUserId),
+                    cancellationToken);
             }
 
             await Track<Subscription>(s => s.ChildId == childId, "Subscription", "Subscriptions");
@@ -196,6 +222,13 @@ namespace iucs.meettomanage.application.Services
             // Only this child's OWN fee suspensions -- a family-wide one (ChildId null) is
             // handled once at the parent level (RunParentOnlyCascadeAsync), not duplicated here.
             await Track<FeeSuspension>(f => f.ChildId == childId, "FeeSuspension", "Fee suspensions");
+            await Track<BatchWaitlistEntry>(w => w.ChildId == childId, "BatchWaitlistEntry", "Batch waitlist entries");
+            await Track<AssignmentSubmission>(a => a.ChildId == childId, "AssignmentSubmission", "Assignment submissions");
+            await Track<Certificate>(c => c.ChildId == childId, "Certificate", "Certificates");
+            await Track<MitoUsageDay>(m => m.ChildId == childId, "MitoUsageDay", "AI buddy usage records");
+            await Track<MitoAnswerFlag>(m => m.ChildId == childId, "MitoAnswerFlag", "AI buddy flagged answers");
+            await Track<StudentCurriculumProgress>(x => x.ChildId == childId, "StudentCurriculumProgress", "Curriculum progress");
+            await Track<AdmissionCampaignRecipient>(x => x.ChildId == childId, "AdmissionCampaignRecipient", "Admission campaign messages");
 
             if (!dryRun)
             {
@@ -207,6 +240,17 @@ namespace iucs.meettomanage.application.Services
                 await _unitOfWork.Repository<ClassSessionEventLog>().ExecuteUpdateAsync(
                     l => l.ChildId == childId,
                     s => s.SetProperty(l => l.ChildId, (Guid?)null),
+                    cancellationToken);
+
+                // A support ticket or feedback that names this child is still the parent's own, so
+                // it survives a student delete (a parent delete removes it afterwards).
+                await _unitOfWork.Repository<SupportTicket>().ExecuteUpdateAsync(
+                    t => t.ChildId == childId,
+                    s => s.SetProperty(t => t.ChildId, (Guid?)null),
+                    cancellationToken);
+                await _unitOfWork.Repository<ParentFeedback>().ExecuteUpdateAsync(
+                    f => f.ChildId == childId,
+                    s => s.SetProperty(f => f.ChildId, (Guid?)null),
                     cancellationToken);
             }
 
@@ -241,10 +285,22 @@ namespace iucs.meettomanage.application.Services
                 .Where(i => i.ParentProfileId == parentProfileId && i.ChildId == null).Select(i => i.Id).ToListAsync(cancellationToken);
             if (invoiceIds.Count > 0)
             {
+                await Track<DiscountRedemption>(r => invoiceIds.Contains(r.InvoiceId), "DiscountRedemption", "Discount redemptions");
+
+                var planIds = await _unitOfWork.Repository<InstallmentPlan>().Query().IgnoreQueryFilters()
+                    .Where(x => invoiceIds.Contains(x.InvoiceId)).Select(x => x.Id).ToListAsync(cancellationToken);
+                var scheduleIds = await _unitOfWork.Repository<InstallmentSchedule>().Query().IgnoreQueryFilters()
+                    .Where(x => planIds.Contains(x.InstallmentPlanId)).Select(x => x.Id).ToListAsync(cancellationToken);
+                await Track<PaymentAllocation>(a => scheduleIds.Contains(a.InstallmentScheduleId), "PaymentAllocation", "Installment payments");
+                await Track<InstallmentSchedule>(x => scheduleIds.Contains(x.Id), "InstallmentSchedule", "Installment due dates");
+                await Track<InstallmentPlan>(x => planIds.Contains(x.Id), "InstallmentPlan", "Installment plans");
+
                 var txnIds = await _unitOfWork.Repository<PaymentTransaction>().Query()
                     .Where(t => invoiceIds.Contains(t.InvoiceId)).Select(t => t.Id).ToListAsync(cancellationToken);
                 if (txnIds.Count > 0)
                 {
+                    await Track<PaymentAllocation>(a => txnIds.Contains(a.PaymentTransactionId), "PaymentAllocation", "Installment payments");
+                    await Track<CurrencySettlement>(x => txnIds.Contains(x.PaymentTransactionId), "CurrencySettlement", "Currency settlements");
                     await Track<Refund>(r => txnIds.Contains(r.PaymentTransactionId), "Refund", "Refunds");
                     await Track<PaymentTransaction>(t => txnIds.Contains(t.Id), "PaymentTransaction", "Payment transactions");
                 }
@@ -259,6 +315,31 @@ namespace iucs.meettomanage.application.Services
             // Family-wide fee suspension (no specific child) -- see RunChildCascadeAsync's own note.
             await Track<FeeSuspension>(f => f.ParentProfileId == parentProfileId && f.ChildId == null, "FeeSuspension", "Fee suspensions");
             await Track<ResourceAccess>(r => r.ParentProfileId == parentProfileId, "ResourceAccess", "Resource access grants");
+            await Track<ResourceFolderAccess>(r => r.ParentProfileId == parentProfileId, "ResourceFolderAccess", "Resource folder access grants");
+            await Track<DiscountRedemption>(r => r.ParentProfileId == parentProfileId, "DiscountRedemption", "Discount redemptions");
+            await Track<ParentFeedback>(f => f.ParentUserId == userId, "ParentFeedback", "Parent feedback");
+            await Track<AdmissionCampaignRecipient>(x => x.ParentProfileId == parentProfileId, "AdmissionCampaignRecipient", "Admission campaign messages");
+
+            var referralIds = await _unitOfWork.Repository<Referral>().Query().IgnoreQueryFilters()
+                .Where(r => r.ReferrerParentProfileId == parentProfileId).Select(r => r.Id).ToListAsync(cancellationToken);
+            await Track<ReferralLedgerEntry>(x => x.ParentProfileId == parentProfileId || referralIds.Contains(x.ReferralId), "ReferralLedgerEntry", "Referral rewards");
+            await Track<ReferralPayout>(x => x.ParentProfileId == parentProfileId, "ReferralPayout", "Referral payouts");
+            await Track<Referral>(r => r.ReferrerParentProfileId == parentProfileId, "Referral", "Referrals made");
+            if (!dryRun)
+            {
+                // Someone else referred this family: that parent's referral and reward history stays.
+                await _unitOfWork.Repository<Referral>().ExecuteUpdateAsync(
+                    r => r.ReferredParentProfileId == parentProfileId,
+                    s => s.SetProperty(r => r.ReferredParentProfileId, (Guid?)null),
+                    cancellationToken);
+            }
+
+            var ticketIds = await _unitOfWork.Repository<SupportTicket>().Query().IgnoreQueryFilters()
+                .Where(t => t.ParentUserId == userId).Select(t => t.Id).ToListAsync(cancellationToken);
+            await Track<SupportTicketMessage>(m => ticketIds.Contains(m.SupportTicketId) || m.AuthorUserId == userId, "SupportTicketMessage", "Support ticket messages");
+            await Track<SupportTicket>(t => t.ParentUserId == userId, "SupportTicket", "Support tickets");
+            await Track<MobileAppInstallation>(x => x.UserId == userId, "MobileAppInstallation", "Mobile app installs");
+            await Track<MobileAppDailyActivity>(x => x.UserId == userId, "MobileAppDailyActivity", "Mobile app activity");
 
             await Track<Notification>(n => n.RecipientUserId == userId, "Notification", "Notifications");
             await Track<WebPushSubscription>(x => x.UserId == userId, "WebPushSubscription", "Notification devices");
@@ -268,8 +349,8 @@ namespace iucs.meettomanage.application.Services
             await Track<ChatEscalation>(e => e.UserId == userId, "ChatEscalation", "Escalated chatbot questions");
             await Track<FloatingNote>(n => n.UserId == userId, "FloatingNote", "Personal notes");
             await Track<ShortLink>(s => s.CreatedByUserId == userId, "ShortLink", "Short links created");
-            await Track<BulkEmailRecipient>(r => r.RecipientUserId == userId, "BulkEmailRecipient", "Bulk email deliveries");
             await Track<BulkEmailReply>(r => r.ParentUserId == userId, "BulkEmailReply", "Bulk email replies");
+            await Track<BulkEmailRecipient>(r => r.RecipientUserId == userId, "BulkEmailRecipient", "Bulk email deliveries");
             await Track<PinResetToken>(t => t.UserId == userId, "PinResetToken", "PIN reset requests");
             await Track<AccessRequest>(r => r.RequestedByUserId == userId, "AccessRequest", "Access requests");
             // SubAdminPermission never applies to a Parent-role account, kept for completeness —
