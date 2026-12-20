@@ -27,7 +27,7 @@ public sealed class AcademyFeaturePathAttribute(params string[] paths) : Attribu
 /// </summary>
 public sealed class AcademyFeatureAccessMiddleware(RequestDelegate next)
 {
-    public async Task InvokeAsync(HttpContext http, IMenuService menus)
+    public async Task InvokeAsync(HttpContext http)
     {
         var endpoint = http.GetEndpoint();
         if (http.User.Identity?.IsAuthenticated != true
@@ -57,6 +57,11 @@ public sealed class AcademyFeatureAccessMiddleware(RequestDelegate next)
         {
             throw new ForbiddenException("A valid academy user is required.");
         }
+
+        // Resolved only here: the menu service opens the academy's database, which health
+        // probes, the platform console and other tenant-less requests don't have. As an
+        // InvokeAsync parameter it would be built for every request and fail those with a 500.
+        var menus = http.RequestServices.GetRequiredService<IMenuService>();
 
         foreach (var module in modules)
         {

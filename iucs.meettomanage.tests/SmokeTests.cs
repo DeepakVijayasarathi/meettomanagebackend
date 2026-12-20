@@ -39,6 +39,7 @@ using iucs.meettomanage.application.Common.Interfaces;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace iucs.meettomanage.tests
@@ -4015,6 +4016,7 @@ namespace iucs.meettomanage.tests
                 new Microsoft.AspNetCore.Http.EndpointMetadataCollection(
                     new iucs.meettomanage.api.Auth.HasPermissionAttribute(PermissionModule.CourseBatchManagement, PermissionAction.View)),
                 "courses-api"));
+            context.RequestServices = MenuServices();
             var called = false;
             var middleware = new iucs.meettomanage.api.Auth.AcademyFeatureAccessMiddleware(_ =>
             {
@@ -4022,7 +4024,7 @@ namespace iucs.meettomanage.tests
                 return Task.CompletedTask;
             });
 
-            await Assert.ThrowsAsync<ForbiddenException>(() => middleware.InvokeAsync(context, CreateMenuService()));
+            await Assert.ThrowsAsync<ForbiddenException>(() => middleware.InvokeAsync(context));
             Assert.False(called);
         }
 
@@ -4050,10 +4052,37 @@ namespace iucs.meettomanage.tests
                 new Microsoft.AspNetCore.Http.EndpointMetadataCollection(
                     new iucs.meettomanage.api.Auth.AcademyFeaturePathAttribute("homework")),
                 "homework-api"));
+            context.RequestServices = MenuServices();
             var middleware = new iucs.meettomanage.api.Auth.AcademyFeatureAccessMiddleware(_ => Task.CompletedTask);
 
-            await Assert.ThrowsAsync<ForbiddenException>(() => middleware.InvokeAsync(context, CreateMenuService()));
+            await Assert.ThrowsAsync<ForbiddenException>(() => middleware.InvokeAsync(context));
         }
+
+        [Fact]
+        public async Task Menu_FeatureGate_NeverBuildsTheMenuServiceForATenantlessRequest()
+        {
+            // Stands in for health probes and the platform console, where building the menu
+            // service throws because no academy database is bound.
+            var context = new Microsoft.AspNetCore.Http.DefaultHttpContext
+            {
+                RequestServices = new ServiceCollection()
+                    .AddScoped<IMenuService>(_ => throw new InvalidOperationException("No tenant."))
+                    .BuildServiceProvider(),
+            };
+            var called = false;
+            var middleware = new iucs.meettomanage.api.Auth.AcademyFeatureAccessMiddleware(_ =>
+            {
+                called = true;
+                return Task.CompletedTask;
+            });
+
+            await middleware.InvokeAsync(context);
+
+            Assert.True(called);
+        }
+
+        private IServiceProvider MenuServices() =>
+            new ServiceCollection().AddSingleton<IMenuService>(CreateMenuService()).BuildServiceProvider();
 
         [Fact]
         public async Task Menu_BulkAccess_UpdatesDependentModuleAtomically()
