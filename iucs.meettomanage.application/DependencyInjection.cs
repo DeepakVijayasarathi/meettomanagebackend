@@ -13,6 +13,7 @@ namespace iucs.meettomanage.application
         public static IServiceCollection AddApplication(this IServiceCollection services)
         {
             services.AddScoped<IMonitoringService, MonitoringService>();
+            services.AddScoped<IAcademyHealthService, AcademyHealthService>();
             services.AddScoped<IServerLogService, ServerLogService>();
             services.AddScoped<IDatabaseBackupService, DatabaseBackupService>();
             services.AddScoped<IBurstWorkerUsageService, BurstWorkerUsageService>();
