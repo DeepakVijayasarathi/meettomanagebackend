@@ -238,6 +238,8 @@ builder.Services.AddTenantWorker<BulkEmailQueueBackgroundService>(tenantMode);
 // Progress reports: seeds an empty monthly draft per active child on the 1st
 builder.Services.AddTenantWorker<ProgressReportsBackgroundService>(tenantMode);
 builder.Services.AddTenantWorker<LeaveCancellationReportBackgroundService>(tenantMode);
+// Opt-in academy health alerts to admins (off until an admin enables them)
+builder.Services.AddTenantWorker<AcademyHealthAlertBackgroundService>(tenantMode);
 
 // Authentication: JWT bearer
 builder.Services.Configure<JwtOptions>(builder.Configuration.GetSection(JwtOptions.SectionName));
