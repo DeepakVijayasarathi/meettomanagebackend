@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace iucs.meettomanage.api.Controllers
 {
     /// <summary>
-    /// The academy's own health page: today's classes, connection quality, recordings. Built only from the
+    /// The academy's own health page: classes, teachers, students, connection quality, recordings. Built only from the
     /// signed-in academy's data, so unlike /api/monitoring it is safe for a tenant admin (no shared servers,
     /// logs, backups or other academies are reachable from it).
     /// </summary>
@@ -16,6 +16,16 @@ namespace iucs.meettomanage.api.Controllers
     {
         [HttpGet]
         [HasPermission(PermissionModule.SystemMonitoring, PermissionAction.View)]
-        public async Task<ActionResult<AcademyHealthDto>> Get(CancellationToken ct) => Ok(await health.GetAsync(ct));
+        public async Task<ActionResult<AcademyHealthDto>> Get([FromQuery] string? range, CancellationToken ct)
+        {
+            if (!AcademyHealthAnalytics.TryParseRange(range, out var spec))
+                return BadRequest(new { message = "Range must be 24h, 7d or 30d." });
+            return Ok(await health.GetAsync(spec.Key, ct));
+        }
+
+        [HttpGet("sessions/{id:guid}/timeline")]
+        [HasPermission(PermissionModule.SystemMonitoring, PermissionAction.View)]
+        public async Task<ActionResult<SessionTimelineDto>> Timeline(Guid id, CancellationToken ct)
+            => await health.GetTimelineAsync(id, ct) is { } t ? Ok(t) : NotFound(new { message = "Class not found." });
     }
 }
