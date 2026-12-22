@@ -14,6 +14,11 @@ namespace iucs.meettomanage.application
         {
             services.AddScoped<IMonitoringService, MonitoringService>();
             services.AddScoped<IAcademyHealthService, AcademyHealthService>();
+            services.AddScoped<IAcademyHealthAlertService, AcademyHealthAlertService>();
+            services.AddScoped<IClassTelemetryService, ClassTelemetryService>();
+            services.AddScoped<IAcademyDiagnosticsService, AcademyDiagnosticsService>();
+            services.AddScoped<IAcademySetupHealthService, AcademySetupHealthService>();
+            services.AddScoped<IAcademyEngagementService, AcademyEngagementService>();
             services.AddScoped<IServerLogService, ServerLogService>();
             services.AddScoped<IDatabaseBackupService, DatabaseBackupService>();
             services.AddScoped<IBurstWorkerUsageService, BurstWorkerUsageService>();
