@@ -226,7 +226,17 @@ namespace iucs.meettomanage.application.Services
                 var already = existing.Select(a => a.BatchId).ToHashSet();
                 foreach (var batchId in toAdd.Where(b => !already.Contains(b)))
                 {
-                    await repo.AddAsync(new ResourceFolderBatchAccess { FolderId = folderId, BatchId = batchId, GrantedBy = actorUserId }, cancellationToken);
+                    await repo.AddAsync(new ResourceFolderBatchAccess
+                    {
+                        FolderId = folderId, BatchId = batchId, GrantedBy = actorUserId, Audience = request.Audience,
+                    }, cancellationToken);
+                }
+
+                // Re-sharing a batch that already has the folder just changes who it reaches.
+                foreach (var row in existing.Where(a => toAdd.Contains(a.BatchId) && a.Audience != request.Audience))
+                {
+                    row.Audience = request.Audience;
+                    repo.Update(row);
                 }
             }
 
@@ -241,7 +251,7 @@ namespace iucs.meettomanage.application.Services
                     AuditAction.Update,
                     "ResourceFolderBatchSharing",
                     folderId.ToString(),
-                    JsonSerializer.Serialize(new { shared = toAdd, unshared = toRemove }),
+                    JsonSerializer.Serialize(new { shared = toAdd, unshared = toRemove, audience = request.Audience.ToString() }),
                     cancellationToken);
                 await _unitOfWork.SaveChangesAsync(cancellationToken);
             }
@@ -297,6 +307,7 @@ namespace iucs.meettomanage.application.Services
                 BatchName = a.Batch.Name,
                 CourseName = a.Batch.Course?.Name,
                 SharedAtUtc = a.CreatedAtUtc,
+                Audience = a.Audience,
             }).ToList();
         }
 

@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using iucs.meettomanage.api.Auth;
 using iucs.meettomanage.api.Tenancy;
+using iucs.meettomanage.application.Common;
 using iucs.meettomanage.application.Common.Interfaces;
 using iucs.meettomanage.application.Dto.Resources;
 using iucs.meettomanage.application.Services;
@@ -283,7 +284,7 @@ namespace iucs.meettomanage.api.Controllers
 
             try
             {
-                return Ok(new ResourceViewUrlDto { Url = _directUploads.GetReadUrl(resource.FileUrl, TimeSpan.FromHours(4), resource.MimeType) });
+                return Ok(new ResourceViewUrlDto { Url = _directUploads.GetReadUrl(resource.FileUrl, ResourceLinkLifetime.For(resource.MimeType), resource.MimeType) });
             }
             catch (NotSupportedException)
             {

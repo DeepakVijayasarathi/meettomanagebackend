@@ -55,6 +55,9 @@ namespace iucs.meettomanage.application.Dto.Resources
         /// <summary>Uploader-chosen batches the resource is visible to (multi-batch visibility).</summary>
         public List<Guid> BatchIds { get; set; } = [];
 
+        /// <summary>Who in those batches may open it: its teacher, its parents, or both (default).</summary>
+        public ResourceAudience Audience { get; set; } = ResourceAudience.Both;
+
         /// <summary>Business rule: only worksheets should be downloadable; books are view-only.</summary>
         public bool IsDownloadable { get; set; }
 

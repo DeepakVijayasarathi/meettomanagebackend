@@ -278,7 +278,7 @@ namespace iucs.meettomanage.application.Services
                     && !suspendedChildIds.Contains(e.ChildId))
                 .Select(e => e.BatchId);
             roots.AddRange(await _unitOfWork.Repository<ResourceFolderBatchAccess>().Query()
-                .Where(a => enrolledBatchIds.Contains(a.BatchId))
+                .Where(a => enrolledBatchIds.Contains(a.BatchId) && a.Audience != ResourceAudience.TeachersOnly)
                 .Select(a => a.FolderId)
                 .ToListAsync(cancellationToken));
 
@@ -330,7 +330,7 @@ namespace iucs.meettomanage.application.Services
                     && !suspendedChildIds.Contains(e.ChildId))
                 .Select(e => e.BatchId);
             var batchVisible = await _unitOfWork.Repository<ResourceBatchVisibility>().Query()
-                .Where(v => enrolledBatchIds.Contains(v.BatchId))
+                .Where(v => enrolledBatchIds.Contains(v.BatchId) && v.Audience != ResourceAudience.TeachersOnly)
                 .Select(v => v.Resource)
                 .ToListAsync(cancellationToken);
 
@@ -435,7 +435,7 @@ namespace iucs.meettomanage.application.Services
                 var enrolledBatchIds = enrolledBatches.Select(e => e.BatchId).ToList();
                 var candidate = await _unitOfWork.Repository<ResourceBatchVisibility>().Query()
                     .Include(v => v.Resource)
-                    .Where(v => v.ResourceId == resourceId && enrolledBatchIds.Contains(v.BatchId))
+                    .Where(v => v.ResourceId == resourceId && enrolledBatchIds.Contains(v.BatchId) && v.Audience != ResourceAudience.TeachersOnly)
                     .FirstOrDefaultAsync(cancellationToken);
                 if (candidate is not null)
                 {

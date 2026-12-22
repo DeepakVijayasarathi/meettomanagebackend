@@ -1,4 +1,4 @@
-using iucs.meettomanage.application.Common;
+﻿using iucs.meettomanage.application.Common;
 using iucs.meettomanage.application.Common.Exceptions;
 using iucs.meettomanage.application.Dto.Marketing;
 using iucs.meettomanage.application.Dto.Academics;
@@ -12060,6 +12060,97 @@ namespace iucs.meettomanage.tests
             Assert.Contains(await portal.GetResourcesAsync(lateJoiner.User.Id), r => r.Id == file.Id);
 
             await Assert.ThrowsAsync<NotFoundException>(() => folders.SetBatchAccessAsync(folder.Id, Guid.NewGuid(), new SetResourceFolderBatchAccessRequest { AddBatchIds = [Guid.NewGuid()] }));
+        }
+
+        private async Task<Guid> TeacherUserIdOfAsync(Guid batchId) =>
+            (await _db.Context.Batches.AsNoTracking().Include(b => b.TeacherProfile).FirstAsync(b => b.Id == batchId)).TeacherProfile!.UserId;
+
+        [Fact]
+        public async Task ResourceFolders_BatchShareAudience_DecidesWhetherTheTeacherTheParentsOrBothSeeIt()
+        {
+            var folders = CreateFolderService();
+            var resources = CreateResourceService();
+            var portal = new ParentPortalService(_db.UnitOfWork);
+            var folder = await folders.CreateAsync(new CreateResourceFolderRequest { Name = "Level 1" });
+            var file = await SeedFolderFileAsync(folder.Id);
+
+            var (batch, _, _) = await SeedBatchWithSessionAsync(totalSessions: 1);
+            var (otherBatch, _, _) = await SeedBatchWithSessionAsync(totalSessions: 1);
+            var teacherId = await TeacherUserIdOfAsync(batch.Id);
+            var otherTeacherId = await TeacherUserIdOfAsync(otherBatch.Id);
+            var parent = await SeedFolderParentEnrolledAsync(batch.Id);
+
+            // Parents only: parent sees it, the batch's teacher does not.
+            await folders.SetBatchAccessAsync(folder.Id, Guid.NewGuid(), new SetResourceFolderBatchAccessRequest { AddBatchIds = [batch.Id], Audience = ResourceAudience.ParentsOnly });
+            Assert.Contains(await portal.GetResourcesAsync(parent.User.Id), r => r.Id == file.Id);
+            Assert.DoesNotContain(await resources.ListForTeacherUserAsync(teacherId, null), r => r.Id == file.Id);
+            await Assert.ThrowsAsync<ForbiddenException>(() => resources.GetForTeacherDownloadAsync(teacherId, file.Id));
+
+            // Teachers only (changing the audience of the batch that is already shared): the teacher
+            // sees it and may open it, the parent no longer does -- list or download.
+            var changed = await folders.SetBatchAccessAsync(folder.Id, Guid.NewGuid(), new SetResourceFolderBatchAccessRequest { AddBatchIds = [batch.Id], Audience = ResourceAudience.TeachersOnly });
+            Assert.Single(changed);
+            Assert.Equal(ResourceAudience.TeachersOnly, changed[0].Audience);
+            Assert.Contains(await resources.ListForTeacherUserAsync(teacherId, null), r => r.Id == file.Id);
+            Assert.Equal(file.Id, (await resources.GetForTeacherDownloadAsync(teacherId, file.Id)).Id);
+            Assert.DoesNotContain(await portal.GetResourcesAsync(parent.User.Id), r => r.Id == file.Id);
+            await Assert.ThrowsAsync<NotFoundException>(() => portal.GetResourceForDownloadAsync(parent.User.Id, file.Id));
+
+            // A teacher of some other batch never sees it, whatever the audience.
+            Assert.DoesNotContain(await resources.ListForTeacherUserAsync(otherTeacherId, null), r => r.Id == file.Id);
+            await Assert.ThrowsAsync<ForbiddenException>(() => resources.GetForTeacherDownloadAsync(otherTeacherId, file.Id));
+
+            // Both: teacher and parent.
+            await folders.SetBatchAccessAsync(folder.Id, Guid.NewGuid(), new SetResourceFolderBatchAccessRequest { AddBatchIds = [batch.Id], Audience = ResourceAudience.Both });
+            Assert.Contains(await resources.ListForTeacherUserAsync(teacherId, null), r => r.Id == file.Id);
+            Assert.Contains(await portal.GetResourcesAsync(parent.User.Id), r => r.Id == file.Id);
+        }
+
+        [Fact]
+        public async Task Resources_BatchVisibilityAudience_TeachersOnlyHidesItFromParents_ParentsOnlyHidesItFromTheTeacher()
+        {
+            var resources = CreateResourceService();
+            var portal = new ParentPortalService(_db.UnitOfWork);
+            var (batch, course, _) = await SeedBatchWithSessionAsync(totalSessions: 1);
+            var teacherId = await TeacherUserIdOfAsync(batch.Id);
+            var parent = await SeedFolderParentEnrolledAsync(batch.Id);
+
+            async Task<ResourceDto> UploadAsync(string title, ResourceAudience audience) =>
+                await resources.CreateAsync(
+                    new CreateResourceRequest { Title = title, Type = ResourceType.Worksheet, CourseId = course.Id, BatchId = batch.Id, BatchIds = [batch.Id], Audience = audience },
+                    "k.pdf", "application/pdf", 10);
+
+            // A course-only resource (no batch) is not visible to the course's teachers.
+            var courseOnly = await resources.CreateAsync(
+                new CreateResourceRequest { Title = "Course-wide", Type = ResourceType.Worksheet, CourseId = course.Id },
+                "c.pdf", "application/pdf", 10);
+
+            var teachersOnly = await UploadAsync("Teacher notes", ResourceAudience.TeachersOnly);
+            var parentsOnly = await UploadAsync("Parent handout", ResourceAudience.ParentsOnly);
+            var both = await UploadAsync("Shared", ResourceAudience.Both);
+
+            var forTeacher = (await resources.ListForTeacherUserAsync(teacherId, null)).Select(r => r.Id).ToList();
+            Assert.Contains(teachersOnly.Id, forTeacher);
+            Assert.Contains(both.Id, forTeacher);
+            Assert.DoesNotContain(courseOnly.Id, forTeacher);
+            await Assert.ThrowsAsync<ForbiddenException>(() => resources.GetForTeacherDownloadAsync(teacherId, courseOnly.Id));
+            Assert.DoesNotContain(parentsOnly.Id, forTeacher); // despite the legacy BatchId pointing at the teacher's batch
+            await Assert.ThrowsAsync<ForbiddenException>(() => resources.GetForTeacherDownloadAsync(teacherId, parentsOnly.Id));
+
+            var forParent = (await portal.GetResourcesAsync(parent.User.Id)).Select(r => r.Id).ToList();
+            Assert.Contains(parentsOnly.Id, forParent);
+            Assert.Contains(both.Id, forParent);
+            Assert.DoesNotContain(teachersOnly.Id, forParent);
+            await Assert.ThrowsAsync<NotFoundException>(() => portal.GetResourceForViewAsync(parent.User.Id, teachersOnly.Id));
+        }
+
+        [Fact]
+        public void ResourceLinkLifetime_ShortForDocuments_LongForVideoAndAudio()
+        {
+            Assert.Equal(TimeSpan.FromMinutes(15), ResourceLinkLifetime.For("application/pdf"));
+            Assert.Equal(TimeSpan.FromMinutes(15), ResourceLinkLifetime.For(null));
+            Assert.Equal(TimeSpan.FromHours(4), ResourceLinkLifetime.For("video/mp4"));
+            Assert.Equal(TimeSpan.FromHours(4), ResourceLinkLifetime.For("audio/mpeg"));
         }
 
         [Fact]

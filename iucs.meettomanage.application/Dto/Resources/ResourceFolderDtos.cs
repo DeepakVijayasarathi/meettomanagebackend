@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using iucs.meettomanage.domain.Enums;
 
 namespace iucs.meettomanage.application.Dto.Resources
 {
@@ -84,6 +85,9 @@ namespace iucs.meettomanage.application.Dto.Resources
         public string? CourseName { get; set; }
 
         public DateTime SharedAtUtc { get; set; }
+
+        /// <summary>Who in the batch gets the folder: its teacher, its parents, or both.</summary>
+        public ResourceAudience Audience { get; set; }
     }
 
     /// <summary>Adds and/or removes batches in one call; no cap on how many.</summary>
@@ -92,6 +96,12 @@ namespace iucs.meettomanage.application.Dto.Resources
         public List<Guid> AddBatchIds { get; set; } = [];
 
         public List<Guid> RemoveBatchIds { get; set; } = [];
+
+        /// <summary>
+        /// Who gets the folder in every batch listed in <see cref="AddBatchIds"/>. A batch that is
+        /// already shared has its audience changed to this value instead of being added twice.
+        /// </summary>
+        public ResourceAudience Audience { get; set; } = ResourceAudience.Both;
     }
 
     public class MoveResourceRequest

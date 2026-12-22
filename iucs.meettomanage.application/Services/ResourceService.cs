@@ -1,5 +1,6 @@
 using iucs.meettomanage.application.Common.Exceptions;
 using iucs.meettomanage.application.Dto.Resources;
+using iucs.meettomanage.application.Helper;
 using iucs.meettomanage.application.Mappings;
 using iucs.meettomanage.domain.Entities.Academics;
 using iucs.meettomanage.domain.Entities.Resources;
@@ -40,18 +41,27 @@ namespace iucs.meettomanage.application.Services
             ResourceType? type,
             CancellationToken cancellationToken = default)
         {
-            var (batchIds, courseIds) = await ResolveTeacherScopeAsync(userId, cancellationToken);
+            var (batchIds, _) = await ResolveTeacherScopeAsync(userId, cancellationToken);
 
+            // A resource shared to a batch carries an audience (teachers / parents / both): the teacher
+            // sees it only when it includes teachers. Folder shares to the teacher's batches count the
+            // same way (a folder reaches every file in it and its subfolders).
             var visibleResourceIds = _unitOfWork.Repository<ResourceBatchVisibility>().Query()
-                .Where(v => batchIds.Contains(v.BatchId))
+                .Where(v => batchIds.Contains(v.BatchId) && v.Audience != ResourceAudience.ParentsOnly)
                 .Select(v => v.ResourceId);
+            var anyVisibilityRow = _unitOfWork.Repository<ResourceBatchVisibility>().Query()
+                .Select(v => v.ResourceId);
+            var teacherFolderIds = await GetTeacherFolderIdsAsync(batchIds, cancellationToken);
 
+            // The legacy single BatchId fallback applies only to resources with no per-batch share rows
+            // at all; otherwise the rows (and their audience) are the whole answer. There is no
+            // course-wide fallback: a teacher only ever sees what is tied to a batch assigned to them.
             var query = _unitOfWork.Repository<Resource>().Query()
                 .Include(r => r.Batch)
                 .Where(r =>
-                    (r.BatchId != null && batchIds.Contains(r.BatchId.Value)) ||
-                    (r.BatchId == null && r.CourseId != null && courseIds.Contains(r.CourseId.Value)) ||
-                    visibleResourceIds.Contains(r.Id));
+                    visibleResourceIds.Contains(r.Id) ||
+                    (r.FolderId != null && teacherFolderIds.Contains(r.FolderId.Value)) ||
+                    (!anyVisibilityRow.Contains(r.Id) && r.BatchId != null && batchIds.Contains(r.BatchId.Value)));
 
             if (type.HasValue)
             {
@@ -148,7 +158,7 @@ namespace iucs.meettomanage.application.Services
             foreach (var batchId in visibleBatchIds)
             {
                 await _unitOfWork.Repository<ResourceBatchVisibility>().AddAsync(
-                    new ResourceBatchVisibility { Resource = resource, BatchId = batchId }, cancellationToken);
+                    new ResourceBatchVisibility { Resource = resource, BatchId = batchId, Audience = request.Audience }, cancellationToken);
             }
 
             await _auditLog.StageAsync(AuditAction.Create, nameof(Resource), resource.Id.ToString(), cancellationToken: cancellationToken);
@@ -264,16 +274,19 @@ namespace iucs.meettomanage.application.Services
 
         public async Task<Resource> GetForTeacherDownloadAsync(Guid userId, Guid id, CancellationToken cancellationToken = default)
         {
-            var (batchIds, courseIds) = await ResolveTeacherScopeAsync(userId, cancellationToken);
+            var (batchIds, _) = await ResolveTeacherScopeAsync(userId, cancellationToken);
 
             var resource = await _unitOfWork.Repository<Resource>().GetByIdAsync(id, cancellationToken)
                 ?? throw new NotFoundException(nameof(Resource), id);
 
+            var teacherFolderIds = await GetTeacherFolderIdsAsync(batchIds, cancellationToken);
+            var hasShareRows = await _unitOfWork.Repository<ResourceBatchVisibility>()
+                .ExistsAsync(v => v.ResourceId == id, cancellationToken);
             var owns =
-                (resource.BatchId.HasValue && batchIds.Contains(resource.BatchId.Value)) ||
-                (!resource.BatchId.HasValue && resource.CourseId.HasValue && courseIds.Contains(resource.CourseId.Value)) ||
                 await _unitOfWork.Repository<ResourceBatchVisibility>()
-                    .ExistsAsync(v => v.ResourceId == id && batchIds.Contains(v.BatchId), cancellationToken);
+                    .ExistsAsync(v => v.ResourceId == id && batchIds.Contains(v.BatchId) && v.Audience != ResourceAudience.ParentsOnly, cancellationToken) ||
+                (resource.FolderId.HasValue && teacherFolderIds.Contains(resource.FolderId.Value)) ||
+                (!hasShareRows && resource.BatchId.HasValue && batchIds.Contains(resource.BatchId.Value));
             if (!owns)
             {
                 throw new ForbiddenException("This resource is not tied to one of your batches.");
@@ -283,6 +296,29 @@ namespace iucs.meettomanage.application.Services
             await _unitOfWork.SaveChangesAsync(cancellationToken);
 
             return resource;
+        }
+
+        /// <summary>Folders shared with any of the teacher's batches for teachers (audience not parents-only), with their subfolders.</summary>
+        private async Task<HashSet<Guid>> GetTeacherFolderIdsAsync(List<Guid> batchIds, CancellationToken cancellationToken)
+        {
+            if (batchIds.Count == 0)
+            {
+                return [];
+            }
+
+            var roots = await _unitOfWork.Repository<ResourceFolderBatchAccess>().Query()
+                .Where(a => batchIds.Contains(a.BatchId) && a.Audience != ResourceAudience.ParentsOnly)
+                .Select(a => a.FolderId)
+                .ToListAsync(cancellationToken);
+            if (roots.Count == 0)
+            {
+                return [];
+            }
+
+            var tree = await _unitOfWork.Repository<ResourceFolder>().Query()
+                .Select(f => new { f.Id, f.ParentFolderId })
+                .ToListAsync(cancellationToken);
+            return ResourceFolderTree.WithDescendants(tree.Select(f => (f.Id, f.ParentFolderId)).ToList(), roots);
         }
 
         /// <summary>Resolves the teacher's batch ids and the distinct course ids of those batches.</summary>

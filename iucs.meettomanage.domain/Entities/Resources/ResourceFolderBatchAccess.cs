@@ -1,5 +1,6 @@
 using iucs.meettomanage.domain.Entities.Academics;
 using iucs.meettomanage.domain.Entities.Common;
+using iucs.meettomanage.domain.Enums;
 using Microsoft.EntityFrameworkCore;
 
 namespace iucs.meettomanage.domain.Entities.Resources
@@ -24,5 +25,12 @@ namespace iucs.meettomanage.domain.Entities.Resources
         public Batch Batch { get; set; } = null!;
 
         public Guid? GrantedBy { get; set; }
+
+        /// <summary>
+        /// Who in the batch gets the folder: its teacher, its parents, or both. Rows that existed before
+        /// this setting were parent-only (teachers never saw folder shares) and were migrated to
+        /// <see cref="ResourceAudience.ParentsOnly"/>.
+        /// </summary>
+        public ResourceAudience Audience { get; set; } = ResourceAudience.Both;
     }
 }

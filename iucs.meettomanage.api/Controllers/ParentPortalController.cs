@@ -228,10 +228,11 @@ namespace iucs.meettomanage.api.Controllers
         {
             await _parentPortal.GetResourceForViewAsync(UserId(), id, cancellationToken);
             var resource = await resourceService.GetForDownloadAsync(id, cancellationToken); // also audits the access
-            // Long enough to watch a whole video: the player keeps fetching byte ranges with this same
-            // link (seeking, buffering) and nothing refreshes it -- at 30 minutes a long video stopped
-            // mid-way. Still view-only and tied to this one file.
-            var validFor = TimeSpan.FromHours(4);
+            // Video/audio: long enough to watch a whole recording -- the player keeps fetching byte ranges
+            // with this same link (seeking, buffering) and nothing refreshes it, so at 30 minutes a long
+            // video stopped mid-way. Documents and images are opened once, so their link is short-lived
+            // (a forwarded copy stops working quickly). Still view-only and tied to this one file.
+            var validFor = application.Common.ResourceLinkLifetime.For(resource.MimeType);
             // A class recording filed into Resources by reference keeps the recording's own
             // https URL as its file location — nothing to presign, play it as-is.
             var isExternal = Uri.TryCreate(resource.FileUrl, UriKind.Absolute, out var external)

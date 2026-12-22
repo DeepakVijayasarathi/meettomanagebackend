@@ -67,6 +67,10 @@ namespace iucs.meettomanage.api.Controllers
             // recording or video can be seeked without fetching it all.
             Response.Headers.ContentDisposition = "inline";
             Response.Headers.XContentTypeOptions = "nosniff";
+            // A signed link is a one-person pass: keep the file out of shared/proxy caches and out of
+            // Referer headers, and stop a browser re-serving it from history after the link has expired.
+            Response.Headers.CacheControl = "private, no-store";
+            Response.Headers["Referrer-Policy"] = "no-referrer";
             return PhysicalFile(path, contentType, enableRangeProcessing: true);
         }
     }
