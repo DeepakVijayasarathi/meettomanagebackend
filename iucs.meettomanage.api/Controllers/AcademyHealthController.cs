@@ -27,5 +27,14 @@ namespace iucs.meettomanage.api.Controllers
         [HasPermission(PermissionModule.SystemMonitoring, PermissionAction.View)]
         public async Task<ActionResult<SessionTimelineDto>> Timeline(Guid id, CancellationToken ct)
             => await health.GetTimelineAsync(id, ct) is { } t ? Ok(t) : NotFound(new { message = "Class not found." });
+
+        [HttpGet("diagnostics")]
+        [HasPermission(PermissionModule.SystemMonitoring, PermissionAction.View)]
+        public async Task<ActionResult<AcademyDiagnosticsDto>> Diagnostics([FromQuery] string? range, [FromServices] IAcademyDiagnosticsService diagnostics, CancellationToken ct)
+        {
+            if (!AcademyHealthAnalytics.TryParseRange(range, out var spec))
+                return BadRequest(new { message = "Range must be 24h, 7d or 30d." });
+            return Ok(await diagnostics.GetAsync(spec.Key, ct));
+        }
     }
 }

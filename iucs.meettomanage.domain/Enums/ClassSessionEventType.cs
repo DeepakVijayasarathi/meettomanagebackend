@@ -49,5 +49,9 @@ namespace iucs.meettomanage.domain.Enums
         /// <summary>A join attempt was rejected — the caller isn't a genuine participant of
         /// this session.</summary>
         JoinDenied,
+
+        /// <summary>Client-side diagnostic (ICE failure, reconnect, device/network info) reported by a
+        /// participant's browser. Stored as a string column, so appending is schema-safe. Detail holds compact JSON.</summary>
+        ClientTelemetry,
     }
 }
