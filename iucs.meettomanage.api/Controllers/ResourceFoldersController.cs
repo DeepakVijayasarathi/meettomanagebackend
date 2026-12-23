@@ -48,9 +48,9 @@ namespace iucs.meettomanage.api.Controllers
 
         [HttpDelete("{id:guid}")]
         [HasPermission(PermissionModule.ContentAccessManagement, PermissionAction.Delete)]
-        public async Task<IActionResult> Delete(Guid id, CancellationToken cancellationToken)
+        public async Task<IActionResult> Delete(Guid id, [FromQuery] bool deleteContents, CancellationToken cancellationToken)
         {
-            await _folders.DeleteAsync(id, cancellationToken);
+            await _folders.DeleteAsync(id, deleteContents, cancellationToken);
             return NoContent();
         }
 

@@ -15,8 +15,11 @@ namespace iucs.meettomanage.application.Services
         /// <summary>Renames and/or moves a folder (its files and subfolders come along).</summary>
         Task<ResourceFolderDto> UpdateAsync(Guid id, UpdateResourceFolderRequest request, CancellationToken cancellationToken = default);
 
-        /// <summary>Only an empty folder (no files, no subfolders) can be deleted.</summary>
-        Task DeleteAsync(Guid id, CancellationToken cancellationToken = default);
+        /// <summary>
+        /// Deletes a folder. Unless <paramref name="deleteContents"/> is true, only an empty folder (no files,
+        /// no subfolders) can be deleted; when true, every file and subfolder inside it is deleted too.
+        /// </summary>
+        Task DeleteAsync(Guid id, bool deleteContents = false, CancellationToken cancellationToken = default);
 
         Task<IReadOnlyList<ResourceFolderAccessDto>> ListAccessAsync(Guid folderId, CancellationToken cancellationToken = default);
 

@@ -114,11 +114,17 @@ namespace iucs.meettomanage.application.Services
             return ToDto(folder, files, subs, shared, sharedBatches);
         }
 
-        public async Task DeleteAsync(Guid id, CancellationToken cancellationToken = default)
+        public async Task DeleteAsync(Guid id, bool deleteContents = false, CancellationToken cancellationToken = default)
         {
             var folder = await _unitOfWork.Repository<ResourceFolder>().TrackedQuery()
                 .FirstOrDefaultAsync(f => f.Id == id, cancellationToken)
                 ?? throw new NotFoundException(nameof(ResourceFolder), id);
+
+            if (deleteContents)
+            {
+                await DeleteContentsAsync(id, cancellationToken);
+                return;
+            }
 
             if (await _unitOfWork.Repository<Resource>().ExistsAsync(r => r.FolderId == id, cancellationToken)
                 || await _unitOfWork.Repository<ResourceFolder>().ExistsAsync(f => f.ParentFolderId == id, cancellationToken))
@@ -142,6 +148,55 @@ namespace iucs.meettomanage.application.Services
 
             _unitOfWork.Repository<ResourceFolder>().Remove(folder);
             await _auditLog.StageAsync(AuditAction.Delete, nameof(ResourceFolder), id.ToString(), cancellationToken: cancellationToken);
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+
+        /// <summary>
+        /// Deletes the folder together with every file and subfolder inside it. Foreign keys are Restrict, so
+        /// grants and visibility rows go first (same as deleting a single file), then files, then folders.
+        /// </summary>
+        private async Task DeleteContentsAsync(Guid id, CancellationToken cancellationToken)
+        {
+            var all = await _unitOfWork.Repository<ResourceFolder>().Query()
+                .Select(f => new { f.Id, f.ParentFolderId }).ToListAsync(cancellationToken);
+            var ids = ResourceFolderTree.WithDescendants(all.Select(f => (f.Id, f.ParentFolderId)).ToList(), [id]).ToList();
+
+            var resources = await _unitOfWork.Repository<Resource>().TrackedQuery()
+                .Where(r => r.FolderId != null && ids.Contains(r.FolderId.Value)).ToListAsync(cancellationToken);
+            var resourceIds = resources.Select(r => r.Id).ToList();
+
+            foreach (var row in await _unitOfWork.Repository<ResourceAccess>().TrackedQuery()
+                .Where(a => resourceIds.Contains(a.ResourceId)).ToListAsync(cancellationToken))
+            {
+                _unitOfWork.Repository<ResourceAccess>().Remove(row);
+            }
+            foreach (var row in await _unitOfWork.Repository<ResourceBatchVisibility>().TrackedQuery()
+                .Where(v => resourceIds.Contains(v.ResourceId)).ToListAsync(cancellationToken))
+            {
+                _unitOfWork.Repository<ResourceBatchVisibility>().Remove(row);
+            }
+            foreach (var resource in resources)
+            {
+                _unitOfWork.Repository<Resource>().Remove(resource);
+                await _auditLog.StageAsync(AuditAction.Delete, nameof(Resource), resource.Id.ToString(), cancellationToken: cancellationToken);
+            }
+
+            foreach (var row in await _unitOfWork.Repository<ResourceFolderAccess>().TrackedQuery()
+                .Where(a => ids.Contains(a.FolderId)).ToListAsync(cancellationToken))
+            {
+                _unitOfWork.Repository<ResourceFolderAccess>().Remove(row);
+            }
+            foreach (var row in await _unitOfWork.Repository<ResourceFolderBatchAccess>().TrackedQuery()
+                .Where(a => ids.Contains(a.FolderId)).ToListAsync(cancellationToken))
+            {
+                _unitOfWork.Repository<ResourceFolderBatchAccess>().Remove(row);
+            }
+            foreach (var folder in await _unitOfWork.Repository<ResourceFolder>().TrackedQuery()
+                .Where(f => ids.Contains(f.Id)).ToListAsync(cancellationToken))
+            {
+                _unitOfWork.Repository<ResourceFolder>().Remove(folder);
+                await _auditLog.StageAsync(AuditAction.Delete, nameof(ResourceFolder), folder.Id.ToString(), cancellationToken: cancellationToken);
+            }
             await _unitOfWork.SaveChangesAsync(cancellationToken);
         }
 
