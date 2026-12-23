@@ -97,8 +97,14 @@ public sealed class TestRunStore
 
     public TestRunDetail Add(TestRunInput input, DateTime? now = null)
     {
+        // JSON "null" binds past [Required] on list items; refuse it as a 400 instead of a NullReferenceException (500).
+        if (input.Suites is null || input.Suites.Any(s => s is null))
+            throw new DomainValidationException("Every suite must be an object.");
         foreach (var s in input.Suites)
         {
+            s.Failures ??= [];
+            if (s.Failures.Any(f => f is null) || s.Cases?.Any(c => c is null) == true)
+                throw new DomainValidationException($"'{s.Module}': failures and cases must be objects.");
             if (s.Passed + s.Failed + s.Skipped != s.Total)
                 throw new DomainValidationException($"'{s.Module}': passed + failed + skipped must equal total.");
             if (s.Failures.Count > s.Failed)

@@ -685,6 +685,16 @@ namespace iucs.meettomanage.application.Services
                     $"The session at {DateTimeDisplay.ToLocal(notOwnedOrNotScheduled.ScheduledStartAtUtc)} isn't one of your own currently-scheduled classes.");
             }
 
+            // A class that has already started can't be cancelled by leave (the teacher screen
+            // already disables these; enforce it here too, since the API is callable directly).
+            var nowUtc = DateTime.UtcNow;
+            var alreadyStarted = sessions.FirstOrDefault(s => s.ScheduledStartAtUtc <= nowUtc);
+            if (alreadyStarted is not null)
+            {
+                throw new DomainValidationException(
+                    $"The class at {DateTimeDisplay.ToLocal(alreadyStarted.ScheduledStartAtUtc)} has already started and can't be cancelled.");
+            }
+
             // Same "already applied for" guard as the whole-window path, extended to also catch
             // a session individually linked to an earlier class-wise request — a plain window
             // overlap check alone wouldn't see that link.
@@ -1337,11 +1347,34 @@ namespace iucs.meettomanage.application.Services
                 .Where(a => a.ClassSessionId == sessionId)
                 .ToListAsync(cancellationToken);
 
+            // QA-04: ids that transitioned INTO Absent in this call. The parent absence email
+            // is sent only for those, so re-submitting the same sheet does not re-email.
+            var newlyAbsentChildIds = new HashSet<Guid>();
+
             foreach (var entry in request.Entries)
             {
                 if ((entry.ChildId is null) == (entry.TeacherProfileId is null))
                 {
                     throw new DomainValidationException("Each attendance entry must set exactly one of childId or teacherProfileId.");
+                }
+
+                if (entry.JoinedAtUtc.HasValue && entry.LeftAtUtc.HasValue && entry.LeftAtUtc < entry.JoinedAtUtc)
+                {
+                    throw new DomainValidationException("Attendance leave time cannot be before the join time.");
+                }
+
+                // QA-04: an entry must name someone who actually belongs to THIS session —
+                // its own teacher, or a child enrolled in its batch — instead of any id.
+                if (entry.TeacherProfileId is Guid entryTeacherId && entryTeacherId != session.TeacherProfileId)
+                {
+                    throw new DomainValidationException("That teacher is not assigned to this session.");
+                }
+                if (entry.ChildId is Guid entryChildId && session.BatchId is Guid sessionBatchId
+                    && !existingRows.Any(a => a.ChildId == entryChildId)
+                    && !await _unitOfWork.Repository<BatchEnrollment>()
+                        .ExistsAsync(e => e.BatchId == sessionBatchId && e.ChildId == entryChildId, cancellationToken))
+                {
+                    throw new DomainValidationException("That student is not enrolled in this session's batch.");
                 }
 
                 // Rejoin after a network drop updates the existing row, never duplicates it
@@ -1350,21 +1383,38 @@ namespace iucs.meettomanage.application.Services
 
                 if (existing is null)
                 {
-                    await repository.AddAsync(
-                        new SessionAttendance
-                        {
-                            ClassSessionId = sessionId,
-                            ParticipantType = entry.ChildId is not null ? ParticipantType.Student : ParticipantType.Teacher,
-                            ChildId = entry.ChildId,
-                            TeacherProfileId = entry.TeacherProfileId,
-                            Status = entry.Status,
-                            JoinedAtUtc = entry.JoinedAtUtc,
-                            LeftAtUtc = entry.LeftAtUtc,
-                        },
-                        cancellationToken);
+                    var created = new SessionAttendance
+                    {
+                        ClassSessionId = sessionId,
+                        ParticipantType = entry.ChildId is not null ? ParticipantType.Student : ParticipantType.Teacher,
+                        ChildId = entry.ChildId,
+                        TeacherProfileId = entry.TeacherProfileId,
+                        Status = entry.Status,
+                        JoinedAtUtc = entry.JoinedAtUtc,
+                        LeftAtUtc = entry.LeftAtUtc,
+                    };
+                    await repository.AddAsync(created, cancellationToken);
+                    // Track it so a duplicate entry in the same request merges instead of
+                    // inserting a second row (which tripped the unique index -> HTTP 500).
+                    existingRows.Add(created);
+                    if (entry.ChildId.HasValue && entry.Status == AttendanceStatus.Absent)
+                    {
+                        newlyAbsentChildIds.Add(entry.ChildId.Value);
+                    }
                 }
                 else
                 {
+                    if (entry.ChildId.HasValue)
+                    {
+                        if (entry.Status == AttendanceStatus.Absent && existing.Status != AttendanceStatus.Absent)
+                        {
+                            newlyAbsentChildIds.Add(entry.ChildId.Value);
+                        }
+                        else if (entry.Status != AttendanceStatus.Absent)
+                        {
+                            newlyAbsentChildIds.Remove(entry.ChildId.Value);
+                        }
+                    }
                     existing.Status = entry.Status;
                     existing.JoinedAtUtc = entry.JoinedAtUtc ?? existing.JoinedAtUtc;
                     existing.LeftAtUtc = entry.LeftAtUtc ?? existing.LeftAtUtc;
@@ -1376,10 +1426,7 @@ namespace iucs.meettomanage.application.Services
             await _unitOfWork.SaveChangesAsync(cancellationToken);
 
             // Attendance updates: parents hear about an absence the moment it is recorded
-            var absentChildIds = request.Entries
-                .Where(e => e.ChildId.HasValue && e.Status == AttendanceStatus.Absent)
-                .Select(e => e.ChildId!.Value)
-                .ToList();
+            var absentChildIds = newlyAbsentChildIds.ToList();
             if (absentChildIds.Count > 0)
             {
                 var absentChildren = await _unitOfWork.Repository<Child>().Query()

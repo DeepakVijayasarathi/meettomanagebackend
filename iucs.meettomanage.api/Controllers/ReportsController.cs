@@ -61,7 +61,8 @@ namespace iucs.meettomanage.api.Controllers
         public async Task<IActionResult> Export(string report, CancellationToken cancellationToken)
         {
             var csv = await _reportsService.ExportCsvAsync(report, cancellationToken);
-            return File(Encoding.UTF8.GetBytes(csv), "text/csv", $"{report}-{DateTime.UtcNow:yyyyMMdd}.csv");
+            // BOM so Excel reads UTF-8 names (Hindi, Arabic, etc.) correctly; same as the academy data export.
+            return File(Encoding.UTF8.GetBytes("\uFEFF" + csv), "text/csv", $"{report}-{DateTime.UtcNow:yyyyMMdd}.csv");
         }
 
         /// <summary>Teacher performance view: delivery, no-shows, attendance, summaries.</summary>

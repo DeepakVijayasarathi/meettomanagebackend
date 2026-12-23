@@ -60,6 +60,14 @@ namespace iucs.meettomanage.api.Services.Payments
         /// Verifies an inline-checkout success signature. Null = the order reference isn't
         /// this provider's (dispatcher tries the next adapter); true/false = verdict.
         /// </summary>
+        /// <summary>
+        /// True when this provider minted <paramref name="gatewayReference"/> (the link/order id
+        /// part of a PaymentTransaction's GatewayTransactionId). Lets a refund go back through the
+        /// gateway that actually took the money, which is not necessarily the department account's
+        /// GatewayProvider — a parent's chosen Pay Now method wins over the account default.
+        /// </summary>
+        bool OwnsReference(string gatewayReference) => false;
+
         bool? VerifyInlineCheckoutSignature(
             string orderReference,
             string gatewayPaymentId,

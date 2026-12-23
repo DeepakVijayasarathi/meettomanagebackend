@@ -775,7 +775,8 @@ namespace iucs.meettomanage.application.Services
                 // Sent/Failed both leave SentAtUtc null on failure -- CreatedAtUtc is what every
                 // row actually has, so it's the reliable newest-first key regardless of outcome.
                 .OrderByDescending(n => n.CreatedAtUtc)
-                .Take(take)
+                // Clamped: an unbounded or negative take loaded the whole email table (or threw).
+                .Take(Math.Clamp(take, 1, 1000))
                 .Select(n => new EmailHistoryItemDto
                 {
                     Id = n.Id,
@@ -828,18 +829,26 @@ namespace iucs.meettomanage.application.Services
         /// </summary>
         private async Task<List<User>> ResolveBulkEmailRecipientsAsync(Guid? batchId, CancellationToken cancellationToken)
         {
+            List<User> users;
             if (batchId.HasValue)
             {
-                return await _unitOfWork.Repository<BatchEnrollment>().Query()
+                users = await _unitOfWork.Repository<BatchEnrollment>().Query()
                     .Where(e => e.BatchId == batchId.Value && e.Status == EnrollmentStatus.Active)
                     .Select(e => e.Child.ParentProfile.User)
                     .Distinct()
                     .ToListAsync(cancellationToken);
             }
+            else
+            {
+                users = await _unitOfWork.Repository<User>().Query()
+                    .Where(u => u.Role == UserRole.Parent && u.Status == UserStatus.Active)
+                    .ToListAsync(cancellationToken);
+            }
 
-            return await _unitOfWork.Repository<User>().Query()
-                .Where(u => u.Role == UserRole.Parent && u.Status == UserStatus.Active)
-                .ToListAsync(cancellationToken);
+            // WhatsApp-only parents carry an internal "@no-email.invalid" login key. No sender
+            // delivers to it, yet SendEmailAsync reports it as Sent — so it used to be counted
+            // as a successful delivery and inflate the blast's recipient/success numbers.
+            return users.Where(u => ParentLogin.IsDeliverable(u.Email)).ToList();
         }
 
         private async Task<string> AttendanceCsvAsync(CancellationToken cancellationToken)
@@ -873,7 +882,7 @@ namespace iucs.meettomanage.application.Services
             foreach (var i in invoices)
             {
                 csv.AppendLine(string.Join(',',
-                    i.InvoiceNumber, i.Department.Name, i.Amount, i.AmountPaid, i.Status,
+                    Escape(i.InvoiceNumber), Escape(i.Department?.Name), i.Amount, i.AmountPaid, i.Status,
                     Escape($"{i.IssuedAtUtc:u}"), i.DueDate.ToString("yyyy-MM-dd"), Escape($"{i.PaidAtUtc:u}")));
             }
 
@@ -927,7 +936,7 @@ namespace iucs.meettomanage.application.Services
             {
                 csv.AppendLine(string.Join(',',
                     Escape(b.ChildName), Escape(b.ParentName), Escape(b.ParentEmail),
-                    b.Department?.Name, b.ConversionStatus, Escape($"{b.CreatedAtUtc:u}")));
+                    Escape(b.Department?.Name), b.ConversionStatus, Escape($"{b.CreatedAtUtc:u}")));
             }
 
             return csv.ToString();
@@ -940,7 +949,8 @@ namespace iucs.meettomanage.application.Services
             // Formula injection: a value opening with =/+/-/@ is interpreted by Excel/Sheets
             // as a formula the moment the file is opened. These fields carry user/parent
             // input (child, parent, teacher names), so neutralize it with a leading apostrophe.
-            if (value.Length > 0 && (value[0] is '=' or '+' or '-' or '@'))
+            // Tab and carriage return lead too: spreadsheets treat them as formula starts as well (OWASP CSV guidance).
+            if (value.Length > 0 && (value[0] is '=' or '+' or '-' or '@' or '\t' or '\r'))
             {
                 value = "'" + value;
             }

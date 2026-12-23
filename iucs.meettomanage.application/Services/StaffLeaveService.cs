@@ -124,6 +124,13 @@ namespace iucs.meettomanage.application.Services
                 throw new ConflictException($"This leave has already been {leave.Status.ToString().ToLowerInvariant()}.");
             }
 
+            // Nobody decides their own leave — a Management/Sub Admin with UserManagement:Approve
+            // could otherwise approve their own request, which the permission check alone allows.
+            if (leave.UserId == reviewerUserId)
+            {
+                throw new ForbiddenException("You can't approve or reject your own leave.");
+            }
+
             // Client requirement: an Admin's own leave is approved only by Management, never by
             // Admin — everyone else's leave stays approvable by Admin/Management as before. The
             // controller's [HasPermission(UserManagement, Approve)] already lets both through;

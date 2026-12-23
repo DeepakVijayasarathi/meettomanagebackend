@@ -105,6 +105,10 @@ namespace iucs.meettomanage.application.Services
             {
                 throw new DomainValidationException("Child's date of birth cannot be in the future.");
             }
+            if (request.ChildDateOfBirth < EnrollmentService.MinimumDateOfBirth)
+            {
+                throw new DomainValidationException("Enter the child's date of birth.");
+            }
 
             // What to bill: a package plan (recurring subscription) where the org uses them, or —
             // the usual case — a course's one-off fee (course price, editable). A batch alone

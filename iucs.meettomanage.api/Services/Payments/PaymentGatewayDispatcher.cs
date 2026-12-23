@@ -193,7 +193,33 @@ namespace iucs.meettomanage.api.Services.Payments
             CancellationToken cancellationToken = default)
         {
             var gatewayPaymentId = ExtractSettledPaymentId(transaction.GatewayTransactionId);
-            var adapter = ResolveAdapter(account.GatewayProvider);
+
+            // QA 2026-12-23: this used to resolve the adapter from account.GatewayProvider only.
+            // Most department accounts are "Cash" while the parent pays online through the method
+            // they pick (Razorpay/Cashfree), so a refund of a real online payment found no adapter
+            // and fell through to the SIMULATED refund — even in Production — and the refund was
+            // marked Processed with a fake id while no money went back. The gateway that minted the
+            // settled reference is the one that holds the money; the account provider is only the
+            // fallback for references no adapter recognises.
+            var linkReference = LinkReferencePart(transaction.GatewayTransactionId);
+            var owner = linkReference is null ? null : _adapters.FirstOrDefault(a => a.OwnsReference(linkReference));
+            var adapter = owner ?? ResolveAdapter(account.GatewayProvider);
+
+            // Same hole, other side: a reference a real gateway minted but that was settled without
+            // a concrete payment id (Cashfree's reconcile poll never returns one) is still real
+            // money at that gateway — a simulated "refund" would only tell the parent it's coming.
+            if (owner is not null && gatewayPaymentId is null && !_allowSimulated)
+            {
+                throw new iucs.meettomanage.application.Common.Exceptions.DomainValidationException(
+                    $"This {owner.IntegrationKey} payment has no gateway payment id on record, so it cannot be refunded automatically. Refund it from the {owner.IntegrationKey} dashboard and record it manually.");
+            }
+
+            if (gatewayPaymentId is not null && adapter is null && !_allowSimulated)
+            {
+                // A settled online payment nobody can route — never pretend it was refunded.
+                throw new iucs.meettomanage.application.Common.Exceptions.DomainValidationException(
+                    "This online payment's gateway could not be identified, so it cannot be refunded automatically. Refund it from the gateway dashboard and record it manually.");
+            }
 
             if (adapter is null || gatewayPaymentId is null)
             {
@@ -274,6 +300,18 @@ namespace iucs.meettomanage.api.Services.Payments
             return separatorIndex >= 0 && separatorIndex < gatewayTransactionId.Length - 1
                 ? gatewayTransactionId[(separatorIndex + 1)..]
                 : null;
+        }
+
+        /// <summary>The link/order reference before the "|paymentId" suffix, or the whole value when unsettled.</summary>
+        private static string? LinkReferencePart(string? gatewayTransactionId)
+        {
+            if (string.IsNullOrEmpty(gatewayTransactionId))
+            {
+                return null;
+            }
+
+            var separatorIndex = gatewayTransactionId.IndexOf('|');
+            return separatorIndex > 0 ? gatewayTransactionId[..separatorIndex] : gatewayTransactionId;
         }
 
         private async Task<(bool Live, Dictionary<string, string?> Config)> ResolveLiveConfigAsync(

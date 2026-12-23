@@ -14,6 +14,8 @@ public sealed class TenantRequestMiddlewareTests
     [InlineData("/health/ready")]
     [InlineData("/health/live")]
     [InlineData("/api/platform/monitoring")]
+    [InlineData("/API/Platform/test-runs")]
+    [InlineData("/api/platform")]
     [InlineData("/api/status")]
     public void Platform_and_health_paths_do_not_require_a_tenant(string path)
     {
@@ -24,6 +26,7 @@ public sealed class TenantRequestMiddlewareTests
     [InlineData("/healthcheck")]
     [InlineData("/api/students")]
     [InlineData("/api/monitoring/summary")]
+    [InlineData("/api/platformx/users")]
     public void Business_paths_still_require_tenant_resolution(string path)
     {
         Assert.False(TenantRequestMiddleware.IsTenantOptionalPath(path));

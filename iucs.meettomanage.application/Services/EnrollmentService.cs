@@ -49,6 +49,9 @@ namespace iucs.meettomanage.application.Services
         /// record with any accuracy. Enforcing it here closes that off for every caller, not just
         /// the wizard.
         /// </summary>
+        /// <summary>A missing date binds to 0001-01-01; anything before this is a typo/placeholder, not a birth date.</summary>
+        public static readonly DateOnly MinimumDateOfBirth = new(1900, 1, 1);
+
         private static readonly string[] RequiredFormFields = ["childName", "dob", "grade", "courseInterest"];
 
         public async Task<EnrollmentFormDto> SubmitAsync(
@@ -237,6 +240,10 @@ namespace iucs.meettomanage.application.Services
                 {
                     throw new DomainValidationException("Child's date of birth cannot be in the future.");
                 }
+                if (request.ChildDateOfBirth < MinimumDateOfBirth)
+                {
+                    throw new DomainValidationException("Child's date of birth is not a valid date.");
+                }
 
                 if (form.ChildId is { } existingChildId)
                 {
@@ -292,6 +299,19 @@ namespace iucs.meettomanage.application.Services
                     form.Child = child;
                 }
                 form.Status = EnrollmentFormStatus.Approved;
+
+                // The wizard's schedule answers live in the form JSON; the dashboard's "tell us when
+                // you'd like classes" card reads the child's saved preference. Without this bridge the
+                // parent is asked for the same schedule again right after approval.
+                if (child is not null
+                    && !await _unitOfWork.Repository<ChildSchedulePreference>().ExistsAsync(p => p.ChildId == child.Id, cancellationToken))
+                {
+                    var seeded = ChildSchedulePreferenceService.FromFormJson(child.Id, form.FormDataJson);
+                    if (seeded is not null)
+                    {
+                        await _unitOfWork.Repository<ChildSchedulePreference>().AddAsync(seeded, cancellationToken);
+                    }
+                }
 
                 if (parentProfile is not null)
                 {
@@ -479,8 +499,10 @@ namespace iucs.meettomanage.application.Services
             // with its full Batch and Course entities.
             var enrollments = await _unitOfWork.Repository<BatchEnrollment>().Query()
                 .Where(e => childIds.Contains(e.ChildId))
+                .OrderByDescending(e => e.Status == EnrollmentStatus.Active)
                 .Select(e => new { e.ChildId, CourseName = e.Batch.Course.Name })
                 .ToListAsync(cancellationToken);
+            // Active enrolments first, so a withdrawn old batch never masks the child's current course.
             var courseByChild = enrollments
                 .GroupBy(e => e.ChildId)
                 .ToDictionary(g => g.Key, g => g.First().CourseName);
@@ -508,7 +530,7 @@ namespace iucs.meettomanage.application.Services
                 ParentProfileId = c.ParentProfileId,
                 ParentUserId = c.ParentProfile?.UserId ?? Guid.Empty,
                 FullName = $"{c.FirstName} {c.LastName}".Trim(),
-                Age = c.DateOfBirth is { } dob ? Math.Max(0, (today.DayNumber - dob.DayNumber) / 365) : null,
+                Age = c.DateOfBirth is { } dob ? AgeInYears(dob, today) : null,
                 AcademicLevel = c.AcademicLevel,
                 ParentName = c.ParentProfile?.User is { } u ? $"{u.FirstName} {u.LastName}".Trim() : "—",
                 CourseName = courseByChild.TryGetValue(c.Id, out var name) ? name : null,
@@ -519,6 +541,14 @@ namespace iucs.meettomanage.application.Services
                     ? ChildSchedulePreferenceMapper.ToDto(c, preference)
                     : null,
             }).ToList();
+        }
+
+        /// <summary>Completed years on <paramref name="today"/> (calendar-correct; days/365 drifts by a day per leap year).</summary>
+        public static int AgeInYears(DateOnly dob, DateOnly today)
+        {
+            var age = today.Year - dob.Year;
+            if (today < dob.AddYears(age)) age--;
+            return Math.Max(0, age);
         }
 
         public async Task UpdateChildNotesAsync(Guid childId, string? notes, CancellationToken cancellationToken = default)
@@ -537,6 +567,18 @@ namespace iucs.meettomanage.application.Services
         {
             var child = await _unitOfWork.Repository<Child>().FirstOrDefaultAsync(c => c.Id == childId, cancellationToken)
                 ?? throw new NotFoundException(nameof(Child), childId);
+
+            // Checked BEFORE withdrawing: the withdrawal below is committed immediately (set-based),
+            // so refusing afterwards would leave the child silently pulled out of every batch.
+            var hasOutstandingInvoice = await _unitOfWork.Repository<Invoice>().ExistsAsync(
+                i => i.ChildId == childId
+                    && (i.Status == InvoiceStatus.Pending || i.Status == InvoiceStatus.PartiallyPaid || i.Status == InvoiceStatus.Overdue),
+                cancellationToken);
+            if (hasOutstandingInvoice)
+            {
+                throw new DomainValidationException(
+                    "This child has an unpaid or overdue invoice. Settle or cancel it first.");
+            }
 
             var activeEnrollmentIds = await _unitOfWork.Repository<BatchEnrollment>().Query()
                 .Where(e => e.ChildId == childId && e.Status == EnrollmentStatus.Active)
@@ -567,16 +609,6 @@ namespace iucs.meettomanage.application.Services
                     await _auditLog.StageAsync(AuditAction.Update, nameof(BatchEnrollment), enrollmentId.ToString(),
                         changesJson: "{\"status\":\"Withdrawn\"}", cancellationToken: cancellationToken);
                 }
-            }
-
-            var hasOutstandingInvoice = await _unitOfWork.Repository<Invoice>().ExistsAsync(
-                i => i.ChildId == childId
-                    && (i.Status == InvoiceStatus.Pending || i.Status == InvoiceStatus.PartiallyPaid || i.Status == InvoiceStatus.Overdue),
-                cancellationToken);
-            if (hasOutstandingInvoice)
-            {
-                throw new DomainValidationException(
-                    "This child has an unpaid or overdue invoice. Settle or cancel it first.");
             }
 
             _unitOfWork.Repository<Child>().Remove(child);
@@ -619,9 +651,15 @@ namespace iucs.meettomanage.application.Services
                         dateOfBirth = parsedDob;
                     }
 
-                    var nameParts = studentName.Trim().Split(' ', 2);
+                    if (dateOfBirth is { } importedDob
+                        && (importedDob > DateOnly.FromDateTime(DateTime.UtcNow) || importedDob < MinimumDateOfBirth))
+                    {
+                        throw new DomainValidationException($"DateOfBirth '{dobText}' is not a plausible birth date.");
+                    }
+
+                    var nameParts = studentName.Trim().Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
                     var firstName = nameParts[0];
-                    var lastName = nameParts.Length > 1 ? nameParts[1] : string.Empty;
+                    var lastName = nameParts.Length > 1 ? nameParts[1].Trim() : string.Empty;
 
                     // Re-running the same file (or an overlapping one) must not silently
                     // multiply this child under the same parent — that's exactly how the

@@ -232,13 +232,15 @@ namespace iucs.meettomanage.application.Services
             SavePackagePlanRequest request,
             CancellationToken cancellationToken = default)
         {
+            await EnsureUniquePlanNameAsync(request.Name, request.CourseId, excludeId: null, cancellationToken);
+
             var plan = new PackagePlan
             {
                 Name = request.Name.Trim(),
                 CourseId = request.CourseId,
                 BillingType = request.BillingType,
                 BillingCycle = request.BillingCycle,
-                Price = request.Price,
+                Price = Money.Round(request.Price),
                 SessionsIncluded = request.SessionsIncluded,
                 ValidityDays = request.ValidityDays,
                 IsActive = request.IsActive,
@@ -258,11 +260,13 @@ namespace iucs.meettomanage.application.Services
             var plan = await _unitOfWork.Repository<PackagePlan>().GetByIdAsync(id, cancellationToken)
                 ?? throw new NotFoundException(nameof(PackagePlan), id);
 
+            await EnsureUniquePlanNameAsync(request.Name, request.CourseId, excludeId: id, cancellationToken);
+
             plan.Name = request.Name.Trim();
             plan.CourseId = request.CourseId;
             plan.BillingType = request.BillingType;
             plan.BillingCycle = request.BillingCycle;
-            plan.Price = request.Price;
+            plan.Price = Money.Round(request.Price);
             plan.SessionsIncluded = request.SessionsIncluded;
             plan.ValidityDays = request.ValidityDays;
             plan.IsActive = request.IsActive;
@@ -271,6 +275,32 @@ namespace iucs.meettomanage.application.Services
             await _unitOfWork.SaveChangesAsync(cancellationToken);
 
             return plan.ToDto();
+        }
+
+        /// <summary>
+        /// QA 2026-12-23 (OBS-1): two plans with the same name on the same course were accepted,
+        /// so the plan pickers (Start subscription, manual admission, store) showed two identical
+        /// entries with no way to tell which was which, and re-importing an exported plan CSV
+        /// silently doubled every plan. The same name stays allowed on a DIFFERENT course
+        /// ("Monthly" for Phonics and for Maths is normal). Case/whitespace-insensitive. Inactive
+        /// plans count too — reactivate or rename the old one instead of cloning it. No unique
+        /// index backs this (no schema changes), so two truly simultaneous creates can still both
+        /// pass; that is an admin-only, low-stakes race.
+        /// </summary>
+        private async Task EnsureUniquePlanNameAsync(string name, Guid? courseId, Guid? excludeId, CancellationToken cancellationToken)
+        {
+            var normalized = name.Trim().ToLower();
+            var duplicate = await _unitOfWork.Repository<PackagePlan>().ExistsAsync(
+                p => p.Name.ToLower() == normalized
+                    && p.CourseId == courseId
+                    && (excludeId == null || p.Id != excludeId),
+                cancellationToken);
+            if (duplicate)
+            {
+                throw new ConflictException(courseId is null
+                    ? $"A plan named '{name.Trim()}' already exists. Use a different name or edit the existing plan."
+                    : $"A plan named '{name.Trim()}' already exists for this course. Use a different name or edit the existing plan.");
+            }
         }
 
         public async Task<BulkImportResult> BulkImportPlansAsync(Stream file, string fileName, CancellationToken cancellationToken = default)
@@ -310,9 +340,17 @@ namespace iucs.meettomanage.application.Services
                     }
 
                     var priceText = row.GetOrNull("Price") ?? throw new DomainValidationException("Price is required.");
-                    if (!decimal.TryParse(priceText, out var price))
+                    if (!decimal.TryParse(priceText, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var price))
                     {
                         throw new DomainValidationException($"Price '{priceText}' is not a number.");
+                    }
+
+                    // QA 2026-12-23: the bulk path calls CreatePlanAsync directly, so it never
+                    // passed SavePackagePlanRequest's [Range] model validation — a row with
+                    // Price -500 (or SessionsIncluded 0, ValidityDays -1) was imported as-is.
+                    if (price < 0 || price > 9_999_999)
+                    {
+                        throw new DomainValidationException($"Price '{priceText}' must be between 0 and 9,999,999.");
                     }
 
                     int? sessionsIncluded = null;
@@ -322,6 +360,10 @@ namespace iucs.meettomanage.application.Services
                         if (!int.TryParse(sessionsText, out var parsedSessions))
                         {
                             throw new DomainValidationException($"SessionsIncluded '{sessionsText}' is not a whole number.");
+                        }
+                        if (parsedSessions is < 1 or > 1000)
+                        {
+                            throw new DomainValidationException($"SessionsIncluded '{sessionsText}' must be between 1 and 1000.");
                         }
                         sessionsIncluded = parsedSessions;
                     }
@@ -333,6 +375,10 @@ namespace iucs.meettomanage.application.Services
                         if (!int.TryParse(validityText, out var parsedValidity))
                         {
                             throw new DomainValidationException($"ValidityDays '{validityText}' is not a whole number.");
+                        }
+                        if (parsedValidity is < 1 or > 3650)
+                        {
+                            throw new DomainValidationException($"ValidityDays '{validityText}' must be between 1 and 3650.");
                         }
                         validityDays = parsedValidity;
                     }
@@ -609,7 +655,7 @@ namespace iucs.meettomanage.application.Services
                 CourseId = request.CourseId,
                 PaymentAccountId = account.Id,
                 DepartmentId = request.DepartmentId,
-                Amount = request.Amount,
+                Amount = Money.Round(request.Amount),
                 // The academy bills in one currency (Settings > General); each invoice keeps the one it was issued in.
                 Currency = await AcademyCurrency.GetAsync(_unitOfWork, cancellationToken),
                 DueDate = request.DueDate,
@@ -683,6 +729,7 @@ namespace iucs.meettomanage.application.Services
             // of ₹1000. SERIALIZABLE (with the invoice re-read fresh inside, not the value
             // fetched before this block started) makes PostgreSQL abort one of two truly
             // concurrent attempts instead of letting them silently clobber each other.
+            request.Amount = Money.Round(request.Amount); // compare/store what numeric(12,2) keeps
             var settled = await _unitOfWork.ExecuteInSerializableTransactionAsync(async ct =>
             {
                 var inv = await _unitOfWork.Repository<Invoice>().GetByIdAsync(invoiceId, ct)
@@ -929,7 +976,16 @@ namespace iucs.meettomanage.application.Services
             }
             else
             {
-                invoice.Status = InvoiceStatus.PartiallyPaid;
+                // QA 2026-12-23: an Overdue invoice that receives only PART of its balance is still
+                // overdue. Flipping it to PartiallyPaid hid it from the auto-lift check above
+                // (hasOtherOverdueInvoice only counts Overdue), so paying a sibling invoice in that
+                // window restored access while this one was still unpaid — and the next hourly sweep
+                // flipped it back to Overdue and re-suspended the family, re-sending the suspension
+                // email. Keep it Overdue; AmountPaid already records the partial payment.
+                if (invoice.Status != InvoiceStatus.Overdue)
+                {
+                    invoice.Status = InvoiceStatus.PartiallyPaid;
+                }
 
                 // Portal admission flow: any payment received -- even part of the agreed amount --
                 // counts as verified (client decision 2026-09-26), so the counsellor can Enroll
@@ -1399,26 +1455,31 @@ namespace iucs.meettomanage.application.Services
             // settling the same invoice moments apart is a realistic way to hit it. Re-fetch
             // fresh inside the transaction (not the values from before this block) so a retry
             // after a detected conflict sees the truly-committed balance.
-            var (transaction, invoice, amount) = await _unitOfWork.ExecuteInSerializableTransactionAsync(async ct =>
+            var (transaction, invoice, amount, closedAsStale) = await _unitOfWork.ExecuteInSerializableTransactionAsync(async ct =>
             {
                 var txn = await LoadPendingCashIntentAsync(transactionId, ct);
                 var inv = await _unitOfWork.Repository<Invoice>().GetByIdAsync(txn.InvoiceId, ct)
                     ?? throw new NotFoundException(nameof(Invoice), txn.InvoiceId);
 
-                var amt = request.Amount ?? txn.Amount;
+                var amt = Money.Round(request.Amount ?? txn.Amount);
                 var remaining = inv.Amount - inv.AmountPaid;
 
                 // Stale intent: the invoice was settled by another payment while this intent sat
                 // pending (older data predating the auto-close in ApplyPaymentToInvoiceAsync).
                 // Close it here so it leaves the confirmation queue instead of erroring forever.
+                //
+                // QA 2026-12-23: this used to throw straight from inside the transaction, right
+                // after SaveChangesAsync. ExecuteInSerializableTransactionAsync only commits when
+                // the operation RETURNS, so the throw rolled the close back — the intent stayed
+                // Pending in the queue forever while staff were told it "has been closed". Return
+                // a flag instead and throw only once the close has committed.
                 if (remaining <= 0)
                 {
                     txn.Status = TransactionStatus.Failed;
                     txn.FailureReason = "Invoice was already fully paid; cash intent closed without collection.";
                     _unitOfWork.Repository<PaymentTransaction>().Update(txn);
                     await _unitOfWork.SaveChangesAsync(ct);
-                    throw new DomainValidationException(
-                        "This invoice is already fully paid — the cash intent has been closed. Do not collect the cash.");
+                    return (txn, inv, 0m, true);
                 }
 
                 if (amt > remaining)
@@ -1438,8 +1499,14 @@ namespace iucs.meettomanage.application.Services
                     changesJson: $"{{\"cashConfirmed\":{amt},\"reference\":\"{txn.GatewayTransactionId}\"}}",
                     cancellationToken: ct);
                 await _unitOfWork.SaveChangesAsync(ct);
-                return (txn, inv, amt);
+                return (txn, inv, amt, false);
             }, cancellationToken);
+
+            if (closedAsStale)
+            {
+                throw new DomainValidationException(
+                    "This invoice is already fully paid — the cash intent has been closed. Do not collect the cash.");
+            }
 
             // Close the loop with the parent: their portal invoice flips as soon as staff confirm.
             // Outside the transaction: a retried attempt must not re-send this email.
@@ -1691,6 +1758,7 @@ namespace iucs.meettomanage.application.Services
             // PostgreSQL's SSI aborts one of two overlapping attempts with SQLSTATE 40001 and
             // the unit of work retries it against the committed state, where the ceiling is now
             // correctly exceeded and the refusal below fires.
+            request.Amount = Money.Round(request.Amount);
             var refundId = await _unitOfWork.ExecuteInSerializableTransactionAsync(async ct =>
             {
                 // Sum every refund not already rejected — a second request must not be able to
@@ -2078,7 +2146,7 @@ namespace iucs.meettomanage.application.Services
                 // one cycle out; a future start leaves the first invoice to the billing job
                 // on the start date itself.
                 NextBillingAtUtc = startsNow ? NextBillingFrom(startUtc, plan.BillingCycle) : startUtc,
-                PriceOverride = request.PriceOverride,
+                PriceOverride = request.PriceOverride is { } priceOverride ? Money.Round(priceOverride) : null,
             };
             await _unitOfWork.Repository<Subscription>().AddAsync(subscription, cancellationToken);
             await _auditLog.StageAsync(AuditAction.Create, nameof(Subscription), subscription.Id.ToString(), cancellationToken: cancellationToken);

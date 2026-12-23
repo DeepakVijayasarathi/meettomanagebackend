@@ -177,6 +177,10 @@ namespace iucs.meettomanage.application.Services
             var now = DateTime.UtcNow;
             var periodYear = year ?? now.Year;
             var periodMonth = month ?? now.Month;
+            if (periodMonth is < 1 or > 12 || periodYear is < 2000 or > 2100)
+            {
+                throw new DomainValidationException("Choose a valid month (1–12) and year.");
+            }
 
             await _unitOfWork.ExecuteInSerializableTransactionAsync(
                 ct => RepriceZeroBatchEarningsAsync(teacher.Id, periodYear, periodMonth, ct), cancellationToken);

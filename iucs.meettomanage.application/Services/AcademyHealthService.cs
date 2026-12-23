@@ -271,6 +271,9 @@ namespace iucs.meettomanage.application.Services
             }
 
             // ---- teachers
+            // Teacher drops per class, counted once up front: counting inside the loop was sessions x events (up to 20k x 60k).
+            var teacherDropsBySession = dropEvents.Where(e => e.Type == ClassSessionEventType.TeacherDisconnected)
+                .GroupBy(e => e.SessionId).ToDictionary(g => g.Key, g => g.Count());
             var teachers = sessions.Where(s => s.Status != SessionStatus.Cancelled && s.Status != SessionStatus.Rescheduled)
                 .GroupBy(s => (s.TeacherId, s.Teacher)).Select(g =>
                 {
@@ -281,7 +284,7 @@ namespace iucs.meettomanage.application.Services
                         TeacherId = g.Key.TeacherId, Name = g.Key.Teacher, Scheduled = g.Count(), Started = st,
                         TeacherNoShows = g.Count(s => s.Status == SessionStatus.TeacherNoShow), LateStarts = lates.Count,
                         AvgLateMinutes = lates.Count == 0 ? 0 : Math.Round(lates.Average(s => AcademyHealthAnalytics.LateMinutes(s.SchedStart, s.ActualStart)), 1),
-                        Drops = g.Sum(s => dropEvents.Count(e => e.SessionId == s.Id && e.Type == ClassSessionEventType.TeacherDisconnected)),
+                        Drops = g.Sum(s => teacherDropsBySession.GetValueOrDefault(s.Id)),
                         ReliabilityPct = AcademyHealthAnalytics.ReliabilityPct(g.Count(), st, lates.Count),
                     };
                 }).OrderBy(t => t.ReliabilityPct).ThenByDescending(t => t.Scheduled).ThenBy(t => t.Name).ToList();

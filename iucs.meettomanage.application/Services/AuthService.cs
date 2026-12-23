@@ -205,8 +205,16 @@ namespace iucs.meettomanage.application.Services
         {
             var user = await TwoFactorUserAsync(userId, cancellationToken);
             if (user.TwoFactorEnabledAtUtc is null) return;
+            // QA-AUTH: turning the second step off is the one thing a stolen session most wants;
+            // wrong codes here count toward the same per-account lockout as at sign-in.
+            if (user.LockoutEndUtc is { } lockoutEnd && lockoutEnd > DateTime.UtcNow)
+                throw new UnauthorizedException("Too many failed attempts. Try again later.");
             if (!AcceptSecondFactor(user, code))
+            {
+                RecordFailedAttempt(user);
+                await _unitOfWork.SaveChangesAsync(cancellationToken);
                 throw new DomainValidationException("That code didn't match. Enter a current code or one of your recovery codes.");
+            }
             ClearTwoFactor(user);
             await _auditLog.StageAsync(AuditAction.Update, nameof(User), user.Id.ToString(), "{\"twoFactor\":\"disabled\"}", cancellationToken);
             await _unitOfWork.SaveChangesAsync(cancellationToken);
@@ -474,8 +482,16 @@ namespace iucs.meettomanage.application.Services
             var user = await _unitOfWork.Repository<User>().GetByIdAsync(userId, cancellationToken)
                 ?? throw new NotFoundException(nameof(User), userId);
 
+            // QA-AUTH: same lockout as sign-in and account deletion — without it a stolen session
+            // token could guess the current PIN here unthrottled per account, then change it.
+            if (user.LockoutEndUtc is { } lockoutEnd && lockoutEnd > DateTime.UtcNow)
+            {
+                throw new UnauthorizedException("Too many failed attempts. Try again later.");
+            }
             if (!_passwordHasher.Verify(request.CurrentPin, user.PinHash))
             {
+                RecordFailedAttempt(user);
+                await _unitOfWork.SaveChangesAsync(cancellationToken);
                 throw new DomainValidationException("Your current PIN is not correct.");
             }
             if (request.NewPin == request.CurrentPin)
@@ -508,6 +524,16 @@ namespace iucs.meettomanage.application.Services
             // A PIN the user chose themselves is never kept in readable form; drop the older system-issued one.
             user.PinEncrypted = null;
             resetToken.UsedAtUtc = DateTime.UtcNow;
+            // QA-AUTH: someone resetting a forgotten PIN has usually just locked themselves out
+            // guessing it; proving mailbox ownership ends that lockout. Every other link still
+            // outstanding for this account is spent too, so an older email can't reset it again.
+            user.FailedLoginAttempts = 0;
+            user.LockoutEndUtc = null;
+            var now = DateTime.UtcNow;
+            var others = await _unitOfWork.Repository<PinResetToken>().TrackedQuery()
+                .Where(t => t.UserId == user.Id && t.Id != resetToken.Id && t.UsedAtUtc == null)
+                .ToListAsync(cancellationToken);
+            foreach (var other in others) other.UsedAtUtc = now;
 
             await _auditLog.StageAsync(AuditAction.Update, nameof(User), user.Id.ToString(), cancellationToken: cancellationToken);
             await _unitOfWork.SaveChangesAsync(cancellationToken);
@@ -598,6 +624,15 @@ namespace iucs.meettomanage.application.Services
             }
 
             return claims;
+        }
+
+        private static void RecordFailedAttempt(User user)
+        {
+            user.FailedLoginAttempts++;
+            if (user.FailedLoginAttempts >= MaxFailedLoginAttempts)
+            {
+                user.LockoutEndUtc = DateTime.UtcNow.AddMinutes(LockoutMinutes);
+            }
         }
 
         private IPinVault Vault => _vault ?? throw new InvalidOperationException("Two-step sign-in needs the PIN vault to be configured.");

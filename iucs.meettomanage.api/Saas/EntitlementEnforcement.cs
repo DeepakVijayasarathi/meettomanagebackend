@@ -22,15 +22,24 @@ public sealed class EntitlementInterceptor(IEntitlementService entitlements, Ten
 {
     private static readonly UserRole[] StaffRoles = [UserRole.Admin, UserRole.SubAdmin, UserRole.AdmissionTeam, UserRole.Teacher];
 
+    private static bool IsCountedStaff(UserRole role, UserStatus status) => status != UserStatus.Inactive && StaffRoles.Contains(role);
+
     public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
         DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
     {
         if (eventData.Context is not MeetToManageDbContext db || tenant.TenantId is not { } tenantId) return result;
         if (http.HttpContext is not { } context || context.User.IsInRole("PlatformAdmin")) return result;
 
-        var newStudents = db.ChangeTracker.Entries<Child>().Count(x => x.State == EntityState.Added && x.Entity.IsActive);
-        var newStaff = db.ChangeTracker.Entries<User>().Count(x => x.State == EntityState.Added
-            && x.Entity.Status != UserStatus.Inactive && StaffRoles.Contains(x.Entity.Role));
+        // A reactivated student, or an account that becomes a counted staff member (status back from Inactive,
+        // or a role change into a staff role), takes a seat just like a new row; otherwise the limit could be
+        // bypassed by creating records inactive (or as a parent) and switching them on afterwards.
+        var newStudents = db.ChangeTracker.Entries<Child>().Count(x => x.Entity.IsActive
+            && (x.State == EntityState.Added
+                || (x.State == EntityState.Modified && !x.Property(c => c.IsActive).OriginalValue)));
+        var newStaff = db.ChangeTracker.Entries<User>().Count(x => IsCountedStaff(x.Entity.Role, x.Entity.Status)
+            && (x.State == EntityState.Added
+                || (x.State == EntityState.Modified
+                    && !IsCountedStaff(x.Property(u => u.Role).OriginalValue, x.Property(u => u.Status).OriginalValue))));
         var newSessions = db.ChangeTracker.Entries<ClassSession>().Where(x => x.State == EntityState.Added).Select(x => x.Entity).ToList();
         var startingSessions = db.ChangeTracker.Entries<ClassSession>().Where(x => x.State == EntityState.Modified
             && x.Property(nameof(ClassSession.Status)).IsModified

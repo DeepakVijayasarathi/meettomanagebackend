@@ -2569,7 +2569,9 @@ namespace iucs.meettomanage.application.Services
                 moderator,
                 // A couple of hours past the scheduled end covers overruns without leaving a
                 // token that's valid indefinitely — it dies with the class, not with the link.
-                session.ScheduledEndAtUtc.AddHours(2));
+                // QA-04: never already expired — an InProgress class that overran its scheduled end by
+                // more than 2h (allowed to rejoin, see above) used to get a token dead on arrival.
+                session.ScheduledEndAtUtc.AddHours(2) > now.AddHours(2) ? session.ScheduledEndAtUtc.AddHours(2) : now.AddHours(2));
 
             var staffNames = new List<string>();
             // The host (teacher/admin) classroom is what answers knocks, so only it needs the list —

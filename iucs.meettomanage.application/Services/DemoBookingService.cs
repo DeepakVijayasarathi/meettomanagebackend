@@ -143,6 +143,18 @@ namespace iucs.meettomanage.application.Services
                         throw new DomainValidationException("This teacher already has a session booked during that time.");
                     }
 
+                    var teacherOnLeave = await _unitOfWork.Repository<LeaveRequest>().ExistsAsync(
+                        l => l.TeacherProfileId == request.TeacherProfileId.Value
+                             && l.Status == LeaveStatus.Approved
+                             && !l.IsClassWise
+                             && l.StartAtUtc < request.ScheduledEndAtUtc
+                             && l.EndAtUtc > request.ScheduledStartAtUtc,
+                        ct);
+                    if (teacherOnLeave)
+                    {
+                        throw new DomainValidationException("This teacher is on approved leave during that time.");
+                    }
+
                     teacherProfileId = request.TeacherProfileId.Value;
                 }
                 else
@@ -532,9 +544,17 @@ namespace iucs.meettomanage.application.Services
                     t.Id,
                     Busy = _unitOfWork.Repository<ClassSession>().Query().Any(
                         s => s.TeacherProfileId == t.Id
-                             && (s.Status == SessionStatus.Scheduled || s.Status == SessionStatus.CarriedForward)
+                             && (s.Status == SessionStatus.Scheduled || s.Status == SessionStatus.CarriedForward
+                                 || s.Status == SessionStatus.InProgress)
                              && s.ScheduledStartAtUtc < request.ScheduledEndAtUtc
-                             && s.ScheduledEndAtUtc > request.ScheduledStartAtUtc),
+                             && s.ScheduledEndAtUtc > request.ScheduledStartAtUtc)
+                        // QA-04: a teacher on approved (date-range) leave is not free either.
+                        || _unitOfWork.Repository<LeaveRequest>().Query().Any(
+                            l => l.TeacherProfileId == t.Id
+                                 && l.Status == LeaveStatus.Approved
+                                 && !l.IsClassWise
+                                 && l.StartAtUtc < request.ScheduledEndAtUtc
+                                 && l.EndAtUtc > request.ScheduledStartAtUtc),
                     DayLoad = _unitOfWork.Repository<ClassSession>().Query().Count(
                         s => s.TeacherProfileId == t.Id
                              && s.ScheduledStartAtUtc >= dayStart
@@ -1287,7 +1307,13 @@ namespace iucs.meettomanage.application.Services
                              && s.TeacherProfileId == t.Id
                              && (s.Status == SessionStatus.Scheduled || s.Status == SessionStatus.CarriedForward)
                              && s.ScheduledStartAtUtc < session.ScheduledEndAtUtc
-                             && s.ScheduledEndAtUtc > session.ScheduledStartAtUtc),
+                             && s.ScheduledEndAtUtc > session.ScheduledStartAtUtc)
+                        || _unitOfWork.Repository<LeaveRequest>().Query().Any(
+                            l => l.TeacherProfileId == t.Id
+                                 && l.Status == LeaveStatus.Approved
+                                 && !l.IsClassWise
+                                 && l.StartAtUtc < session.ScheduledEndAtUtc
+                                 && l.EndAtUtc > session.ScheduledStartAtUtc),
                     SessionsToday = _unitOfWork.Repository<ClassSession>().Query().Count(
                         s => s.Id != session.Id
                              && s.TeacherProfileId == t.Id

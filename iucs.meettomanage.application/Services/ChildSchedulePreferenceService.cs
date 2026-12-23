@@ -104,6 +104,73 @@ namespace iucs.meettomanage.application.Services
             return await GetForParentAsync(parentUserId, childId, cancellationToken);
         }
 
+        /// <summary>
+        /// Builds the saved schedule preference from an enrollment form's answers (the wizard stores
+        /// preferredDays / dayTimes / daysPerWeek / startDate in the form JSON), so approving the form
+        /// counts as "details given" and the parent isn't asked for the same schedule again on the
+        /// dashboard. Null when the answers don't hold a complete, valid schedule.
+        /// </summary>
+        public static ChildSchedulePreference? FromFormJson(Guid childId, string formDataJson)
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(formDataJson) ? "{}" : formDataJson);
+                var root = doc.RootElement;
+                if (root.ValueKind != JsonValueKind.Object
+                    || !root.TryGetProperty("preferredDays", out var daysEl) || daysEl.ValueKind != JsonValueKind.Array
+                    || !root.TryGetProperty("dayTimes", out var timesEl) || timesEl.ValueKind != JsonValueKind.Object)
+                {
+                    return null;
+                }
+
+                var days = daysEl.EnumerateArray()
+                    .Select(d => d.ValueKind == JsonValueKind.String ? d.GetString()?.Trim() ?? string.Empty : string.Empty)
+                    .ToList();
+                if (days.Count == 0 || days.Any(d => !WeekDays.Contains(d)) || days.Distinct().Count() != days.Count)
+                {
+                    return null;
+                }
+
+                var ordered = WeekDays.Where(days.Contains).ToList();
+                var times = new Dictionary<string, string>();
+                foreach (var day in ordered)
+                {
+                    if (!timesEl.TryGetProperty(day, out var t) || t.ValueKind != JsonValueKind.String) return null;
+                    var slots = (t.GetString() ?? string.Empty).Split(',', StringSplitOptions.TrimEntries);
+                    if (slots.Length is < 1 or > 2 || slots.Any(x => !TimeRe.IsMatch(x)) || slots.Distinct().Count() != slots.Length) return null;
+                    times[day] = string.Join(',', slots);
+                }
+
+                string? Text(string name, int max) =>
+                    root.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(v.GetString())
+                        ? (v.GetString()!.Trim().Length > max ? v.GetString()!.Trim()[..max] : v.GetString()!.Trim())
+                        : null;
+
+                DateOnly? start = DateOnly.TryParse(Text("startDate", 10), out var parsedStart) ? parsedStart : null;
+                Guid? courseId = Guid.TryParse(Text("courseInterest", 40), out var parsedCourse) ? parsedCourse : null;
+                var zone = Text("timeZoneId", 64);
+                return new ChildSchedulePreference
+                {
+                    ChildId = childId,
+                    CourseId = courseId,
+                    PreferredStartDate = start,
+                    DaysPerWeek = ordered.Count,
+                    PreferredDays = string.Join(',', ordered),
+                    DayTimesJson = JsonSerializer.Serialize(times),
+                    TimeZoneId = zone is not null && TimeZoneInfo.TryFindSystemTimeZoneById(zone, out _) ? zone : null,
+                    SchoolName = Text("schoolName", 200),
+                    PriorExperience = Text("priorExperience", 1000),
+                    Allergies = Text("allergies", 1000),
+                    Notes = Text("notes", 2000),
+                    SubmittedAtUtc = DateTime.UtcNow,
+                };
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
+        }
+
         /// <summary>The zone the parent picked in if it's a real one, else their account's zone.</summary>
         private async Task<string?> ResolveTimeZoneAsync(Guid parentUserId, string? requested, CancellationToken cancellationToken)
         {

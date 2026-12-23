@@ -202,6 +202,7 @@ namespace iucs.meettomanage.application.Dto.Payouts
     public class AdjustPayoutItemRequest
     {
         [Required]
+        [Range(-99_999_999, 99_999_999)]
         public decimal NewAmount { get; set; }
 
         [Required]

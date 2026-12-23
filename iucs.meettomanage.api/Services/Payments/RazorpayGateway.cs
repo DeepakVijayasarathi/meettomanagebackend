@@ -37,6 +37,11 @@ namespace iucs.meettomanage.api.Services.Payments
         private static string? KeySecret(IReadOnlyDictionary<string, string?> c) =>
             Val(c, "keySecret") ?? Val(c, "razorpaySecret") ?? Val(c, "secret") ?? Val(c, "apiSecret");
 
+        /// <summary>Payment links are "plink_…", inline-checkout orders "order_…".</summary>
+        public bool OwnsReference(string gatewayReference) =>
+            gatewayReference.StartsWith("plink_", StringComparison.Ordinal)
+            || gatewayReference.StartsWith("order_", StringComparison.Ordinal);
+
         public bool IsConfigured(IReadOnlyDictionary<string, string?> config) =>
             KeyId(config) is not null && KeySecret(config) is not null;
 

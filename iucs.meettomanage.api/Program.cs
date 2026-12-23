@@ -360,6 +360,10 @@ builder.Services
                 // refresh here.
                 if (context.Principal?.FindFirstValue("purpose") == "recording-observer")
                 {
+                    // QA-AUTH: these hub-only tokens skip the live account check, so they must
+                    // never authenticate a REST call (any plain [Authorize] endpoint would
+                    // otherwise accept a token handed to anyone holding a guest link).
+                    if (!HubOnlyTokenPath.IsAllowed(context.Request.Path)) context.Fail("This token is for the classroom connection only.");
                     return;
                 }
 
@@ -370,6 +374,7 @@ builder.Services
                 // check for this purpose in place of the normal participant check.
                 if (context.Principal?.FindFirstValue("purpose") == "guest-classroom")
                 {
+                    if (!HubOnlyTokenPath.IsAllowed(context.Request.Path)) context.Fail("This token is for the classroom connection only.");
                     return;
                 }
 

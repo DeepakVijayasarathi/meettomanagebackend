@@ -34,7 +34,8 @@ namespace iucs.meettomanage.application.Common
             }
 
             var v = value;
-            if ("=+-@".IndexOf(v[0]) >= 0)
+            // Tab and CR lead too: spreadsheets treat them as formula starts as well (OWASP CSV guidance).
+            if ("=+-@\t\r".IndexOf(v[0]) >= 0)
             {
                 v = "'" + v;
             }

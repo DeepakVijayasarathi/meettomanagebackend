@@ -397,6 +397,7 @@ namespace iucs.meettomanage.api.Controllers
         [HasPermission(PermissionModule.UserManagement, PermissionAction.Edit)]
         public async Task<ActionResult<UserDto>> Update(Guid id, UpdateUserRequest request, CancellationToken cancellationToken)
         {
+            await GuardCredentialActionAsync(id, cancellationToken);
             return Ok(await _userService.UpdateAsync(id, request, cancellationToken));
         }
 
@@ -482,6 +483,7 @@ namespace iucs.meettomanage.api.Controllers
         public async Task<IActionResult> ResetTwoFactor(Guid id, [FromServices] IAuthService authService, CancellationToken cancellationToken)
         {
             var actorId = Guid.Parse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)!.Value);
+            await GuardCredentialActionAsync(id, cancellationToken);
             await authService.ResetTwoFactorAsync(actorId, id, cancellationToken);
             return NoContent();
         }
@@ -493,6 +495,7 @@ namespace iucs.meettomanage.api.Controllers
             ResendCredentialsRequest request,
             CancellationToken cancellationToken)
         {
+            await GuardCredentialActionAsync(id, cancellationToken);
             await _userService.ResendCredentialsAsync(id, request.Channel, cancellationToken);
             return NoContent();
         }
@@ -506,6 +509,7 @@ namespace iucs.meettomanage.api.Controllers
         [HasPermission(PermissionModule.UserManagement, PermissionAction.Edit)]
         public async Task<ActionResult<ResetPinResultDto>> ResetPin(Guid id, CancellationToken cancellationToken)
         {
+            await GuardCredentialActionAsync(id, cancellationToken);
             var temporaryPin = await _userService.ResetPinAsync(id, cancellationToken);
             return Ok(new ResetPinResultDto { TemporaryPin = temporaryPin });
         }
@@ -519,6 +523,7 @@ namespace iucs.meettomanage.api.Controllers
         [HasPermission(PermissionModule.Settings, PermissionAction.Edit)]
         public async Task<ActionResult<RevealedPinDto>> RevealPin(Guid id, CancellationToken cancellationToken)
         {
+            await GuardCredentialActionAsync(id, cancellationToken);
             var pin = await _userService.RevealPinAsync(id, cancellationToken);
             Response.Headers.CacheControl = "no-store";
             return Ok(new RevealedPinDto { Pin = pin });
@@ -613,6 +618,14 @@ namespace iucs.meettomanage.api.Controllers
             await _userService.SetPermissionsAsync(id, currentUserId, role.Permissions, role.Id, cancellationToken);
             return NoContent();
         }
+
+        /// <summary>QA-AUTH: no Sub Admin may take over an Admin, or a Sub Admin holding more access (see CredentialActionGuard).</summary>
+        private Task GuardCredentialActionAsync(Guid targetUserId, CancellationToken cancellationToken) =>
+            application.Common.CredentialActionGuard.EnsureCanManageAsync(
+                HttpContext.RequestServices.GetRequiredService<iucs.meettomanage.domain.Repository.IUnitOfWork>(),
+                Guid.Parse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)!.Value),
+                targetUserId,
+                cancellationToken);
 
         private const long MaxBulkImportBytes = 5 * 1024 * 1024;
 

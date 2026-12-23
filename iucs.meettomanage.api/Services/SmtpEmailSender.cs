@@ -56,6 +56,14 @@ namespace iucs.meettomanage.api.Services
                 return;
             }
 
+            // MailMessage splits a comma/semicolon-separated "to" into several recipients, and the
+            // reserved-domain check above only looks at the LAST '@' — so "x@example.com,real@gmail.com"
+            // (or one with CR/LF) would otherwise slip through to a real third party.
+            if (!IsSingleMailbox(toEmail))
+            {
+                throw new FormatException("The recipient is not a single valid email address.");
+            }
+
             var integration = await _unitOfWork.Repository<Integration>().Query()
                 .FirstOrDefaultAsync(i => i.Key == EmailIntegrationKey, cancellationToken);
 
@@ -180,6 +188,12 @@ namespace iucs.meettomanage.api.Services
                 return $"The mail server refused the email: {ex.GetBaseException().Message}";
             }
         }
+
+        public static bool IsSingleMailbox(string? email) =>
+            !string.IsNullOrWhiteSpace(email)
+            && email.IndexOfAny([',', ';', '\r', '\n', '<', '>']) < 0
+            && MailAddress.TryCreate(email.Trim(), out var parsed)
+            && string.Equals(parsed.Address, email.Trim(), StringComparison.OrdinalIgnoreCase);
 
         private static Dictionary<string, string?> DecodeConfig(string? configJson) =>
             string.IsNullOrWhiteSpace(configJson)

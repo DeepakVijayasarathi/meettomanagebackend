@@ -2,6 +2,7 @@ using iucs.meettomanage.application.Common.Exceptions;
 using iucs.meettomanage.application.Dto.Admission;
 using iucs.meettomanage.application.Helper;
 using iucs.meettomanage.application.Mappings;
+using iucs.meettomanage.domain.Entities.Academics;
 using iucs.meettomanage.domain.Entities.Admission;
 using iucs.meettomanage.domain.Entities.Billing;
 using iucs.meettomanage.domain.Entities.Sessions;
@@ -91,6 +92,12 @@ namespace iucs.meettomanage.application.Services
                 throw new DomainValidationException($"Please pick a time within the next {MaxLeadDays} days.");
             }
 
+            // QA-04: the slot picker hides holidays, so a hand-crafted request must not book one either.
+            if (await IsHolidayAsync(request.PreferredStartAtUtc, cancellationToken))
+            {
+                throw new DomainValidationException("The centre is closed on that date. Please pick another day.");
+            }
+
             // Delegates to the same booking logic the admission team's own scheduler uses
             // (auto-assign, session creation, confirmation email) — a public visitor never
             // gets to name a specific teacher or invite extra participants, unlike that flow.
@@ -118,6 +125,14 @@ namespace iucs.meettomanage.application.Services
             };
         }
 
+        private async Task<bool> IsHolidayAsync(DateTime startUtc, CancellationToken cancellationToken)
+        {
+            var zone = TimeZoneInfo.FindSystemTimeZoneById(DateTimeDisplay.DefaultTimeZoneId);
+            var localDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(
+                DateTime.SpecifyKind(startUtc, DateTimeKind.Utc), zone));
+            return await _unitOfWork.Repository<Holiday>().ExistsAsync(h => h.Date == localDate, cancellationToken);
+        }
+
         public async Task<IReadOnlyList<AvailableDemoSlotDto>> ListAvailableDemoSlotsAsync(
             DateOnly date,
             Guid? departmentId,
@@ -128,6 +143,11 @@ namespace iucs.meettomanage.application.Services
             var dayEndLocal = new DateTime(date.Year, date.Month, date.Day, BusinessDayEndHour, 0, 0, DateTimeKind.Unspecified);
             var dayStartUtc = TimeZoneInfo.ConvertTimeToUtc(dayStartLocal, zone);
             var dayEndUtc = TimeZoneInfo.ConvertTimeToUtc(dayEndLocal, zone);
+
+            if (await _unitOfWork.Repository<Holiday>().ExistsAsync(h => h.Date == date, cancellationToken))
+            {
+                return [];
+            }
 
             var now = DateTime.UtcNow;
             var earliest = now + MinLeadTime;
@@ -154,11 +174,23 @@ namespace iucs.meettomanage.application.Services
             // slot (up to 20 slots/day), same reasoning as AutoAssignTeacherAsync's single read.
             var busyWindows = await _unitOfWork.Repository<ClassSession>().Query()
                 .Where(s => teacherIds.Contains(s.TeacherProfileId)
-                    && (s.Status == SessionStatus.Scheduled || s.Status == SessionStatus.CarriedForward)
+                    && (s.Status == SessionStatus.Scheduled || s.Status == SessionStatus.CarriedForward || s.Status == SessionStatus.InProgress)
                     && s.ScheduledStartAtUtc < dayEndUtc
                     && s.ScheduledEndAtUtc > dayStartUtc)
                 .Select(s => new { s.TeacherProfileId, s.ScheduledStartAtUtc, s.ScheduledEndAtUtc })
                 .ToListAsync(cancellationToken);
+
+            // QA-04: approved date-range leave makes a teacher unavailable too (class-wise
+            // leaves already cancelled their own sessions on approval).
+            var leaveWindows = await _unitOfWork.Repository<LeaveRequest>().Query()
+                .Where(l => teacherIds.Contains(l.TeacherProfileId)
+                    && l.Status == LeaveStatus.Approved
+                    && !l.IsClassWise
+                    && l.StartAtUtc < dayEndUtc
+                    && l.EndAtUtc > dayStartUtc)
+                .Select(l => new { l.TeacherProfileId, ScheduledStartAtUtc = l.StartAtUtc, ScheduledEndAtUtc = l.EndAtUtc })
+                .ToListAsync(cancellationToken);
+            busyWindows = busyWindows.Concat(leaveWindows).ToList();
 
             var slots = new List<AvailableDemoSlotDto>();
             for (var slotStart = dayStartUtc; slotStart.AddMinutes(DemoDurationMinutes) <= dayEndUtc; slotStart = slotStart.AddMinutes(DemoDurationMinutes))

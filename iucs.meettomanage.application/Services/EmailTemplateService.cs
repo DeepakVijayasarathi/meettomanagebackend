@@ -81,9 +81,11 @@ namespace iucs.meettomanage.application.Services
                 ?? throw new NotFoundException(nameof(EmailTemplate), id);
 
             var placeholders = DecodePlaceholders(template.PlaceholdersJson);
-            var tokens = placeholders.ToDictionary(
+            // A JSON body of {"sampleTokens": null} binds to null despite the initialiser.
+            var samples = request?.SampleTokens ?? [];
+            var tokens = placeholders.Distinct().ToDictionary(
                 p => p,
-                p => request.SampleTokens.TryGetValue(p, out var v) && !string.IsNullOrWhiteSpace(v) ? v : $"[{p}]");
+                p => samples.TryGetValue(p, out var v) && !string.IsNullOrWhiteSpace(v) ? v : $"[{p}]");
 
             return new EmailTemplatePreviewDto
             {

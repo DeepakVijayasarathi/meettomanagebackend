@@ -90,7 +90,9 @@ public sealed class TenantRequestMiddleware(RequestDelegate next)
     // Keep platform probes and operator endpoints independent of tenant discovery. In
     // particular, every /health/* probe must work without a tenant URL or authenticated user.
     internal static bool IsTenantOptionalPath(string path) =>
-        path.StartsWith("/api/platform", StringComparison.Ordinal)
+        // Routing matches case-insensitively, so /API/Platform/... reaches the same platform controllers; classify it
+        // the same way (segment-aware, so /api/platformx is not treated as a platform path).
+        new PathString(path).StartsWithSegments("/api/platform", StringComparison.OrdinalIgnoreCase)
         || path == "/api/status"
         || path.Equals("/health", StringComparison.OrdinalIgnoreCase)
         || path.StartsWith("/health/", StringComparison.OrdinalIgnoreCase)

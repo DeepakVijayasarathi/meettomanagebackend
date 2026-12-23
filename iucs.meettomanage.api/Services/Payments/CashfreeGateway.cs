@@ -32,6 +32,10 @@ namespace iucs.meettomanage.api.Services.Payments
 
         public string ConfigHint => "App Id (appId) and Secret Key (secretKey)";
 
+        /// <summary>Our Cashfree link ids are minted as "RN-…" (CreatePaymentLinkAsync).</summary>
+        public bool OwnsReference(string gatewayReference) =>
+            gatewayReference.StartsWith("RN-", StringComparison.Ordinal);
+
         public bool IsConfigured(IReadOnlyDictionary<string, string?> config) =>
             Value(config, "appId") is not null && Value(config, "secretKey") is not null;
 

@@ -147,5 +147,20 @@ namespace iucs.meettomanage.tests
             store.Add(Run(Suite("A", 1)));
             Assert.Single(store.List());
         }
+
+        [Fact]
+        public void Null_suite_failure_or_case_items_are_a_validation_error_not_a_crash()
+        {
+            var store = new TestRunStore(_dir);
+            Assert.Throws<DomainValidationException>(() => store.Add(new TestRunInput { Source = "unit", Suites = [null!] }));
+            var withNullFailure = Suite("A", 0, failed: 1); withNullFailure.Failures = [null!];
+            Assert.Throws<DomainValidationException>(() => store.Add(Run(withNullFailure)));
+            var withNullCase = Suite("B", 1); withNullCase.Cases = [null!];
+            Assert.Throws<DomainValidationException>(() => store.Add(Run(withNullCase)));
+
+            var nullFailures = Suite("C", 1); nullFailures.Failures = null!;
+            var run = store.Add(Run(nullFailures));
+            Assert.Empty(run.Suites.Single().Failures);
+        }
     }
 }
