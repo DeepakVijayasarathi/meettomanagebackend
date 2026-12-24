@@ -72,6 +72,39 @@ namespace iucs.meettomanage.application.Services
             return await WithVisibleBatchNamesAsync(resources, cancellationToken);
         }
 
+        public async Task<IReadOnlyList<TeacherResourceFolderDto>> ListFoldersForTeacherUserAsync(
+            Guid userId,
+            CancellationToken cancellationToken = default)
+        {
+            var resources = await ListForTeacherUserAsync(userId, null, cancellationToken);
+            var wanted = resources.Where(r => r.FolderId.HasValue).Select(r => r.FolderId!.Value).ToHashSet();
+            if (wanted.Count == 0)
+            {
+                return new List<TeacherResourceFolderDto>();
+            }
+
+            var all = await _unitOfWork.Repository<ResourceFolder>().Query()
+                .Select(f => new { f.Id, f.Name, f.ParentFolderId })
+                .ToListAsync(cancellationToken);
+            var byId = all.ToDictionary(f => f.Id);
+
+            // Keep each folder that holds a visible file plus every ancestor, so the tree can be walked from the top.
+            var keep = new HashSet<Guid>();
+            foreach (var id in wanted)
+            {
+                Guid? cursor = id;
+                while (cursor.HasValue && byId.TryGetValue(cursor.Value, out var f) && keep.Add(f.Id))
+                {
+                    cursor = f.ParentFolderId;
+                }
+            }
+
+            return all.Where(f => keep.Contains(f.Id))
+                .OrderBy(f => f.Name)
+                .Select(f => new TeacherResourceFolderDto { Id = f.Id, Name = f.Name, ParentFolderId = f.ParentFolderId })
+                .ToList();
+        }
+
         /// <summary>Maps to DTOs with every visible batch's name resolved (multi-batch visibility).</summary>
         private async Task<IReadOnlyList<ResourceDto>> WithVisibleBatchNamesAsync(
             List<Resource> resources,

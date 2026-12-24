@@ -11,6 +11,9 @@ namespace iucs.meettomanage.application.Services
         /// <summary>Resources tied to the batches (or their courses) the signed-in teacher owns.</summary>
         Task<IReadOnlyList<ResourceDto>> ListForTeacherUserAsync(Guid userId, ResourceType? type, CancellationToken cancellationToken = default);
 
+        /// <summary>Folders (with their parents) that hold files the signed-in teacher can open, for browsing.</summary>
+        Task<IReadOnlyList<TeacherResourceFolderDto>> ListFoldersForTeacherUserAsync(Guid userId, CancellationToken cancellationToken = default);
+
         Task<ResourceDto> CreateAsync(
             CreateResourceRequest request,
             string storedRelativePath,

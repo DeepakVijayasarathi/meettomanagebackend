@@ -3,6 +3,16 @@ using iucs.meettomanage.domain.Enums;
 
 namespace iucs.meettomanage.application.Dto.Resources
 {
+    /// <summary>Folder name/parent only, for the folders a teacher can reach (to browse their resources).</summary>
+    public class TeacherResourceFolderDto
+    {
+        public Guid Id { get; set; }
+
+        public string Name { get; set; } = null!;
+
+        public Guid? ParentFolderId { get; set; }
+    }
+
     public class ResourceFolderDto
     {
         public Guid Id { get; set; }

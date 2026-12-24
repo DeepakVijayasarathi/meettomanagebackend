@@ -74,6 +74,16 @@ namespace iucs.meettomanage.api.Controllers
             return Ok(await _resourceService.ListForTeacherUserAsync(userId, type, cancellationToken));
         }
 
+        /// <summary>Teacher portal: the folders (and their parents) holding files this teacher can open.</summary>
+        [HttpGet("mine/folders")]
+        [Authorize(Roles = nameof(UserRole.Teacher))]
+        [AcademyFeaturePath("resources")]
+        public async Task<ActionResult<IReadOnlyList<TeacherResourceFolderDto>>> MineFolders(CancellationToken cancellationToken)
+        {
+            var userId = Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+            return Ok(await _resourceService.ListFoldersForTeacherUserAsync(userId, cancellationToken));
+        }
+
         /// <summary>Teacher portal: upload a resource to one of the teacher's own batches.</summary>
         [HttpPost("mine")]
         [Authorize(Roles = nameof(UserRole.Teacher))]

@@ -12084,6 +12084,7 @@ namespace iucs.meettomanage.tests
             await folders.SetBatchAccessAsync(folder.Id, Guid.NewGuid(), new SetResourceFolderBatchAccessRequest { AddBatchIds = [batch.Id], Audience = ResourceAudience.ParentsOnly });
             Assert.Contains(await portal.GetResourcesAsync(parent.User.Id), r => r.Id == file.Id);
             Assert.DoesNotContain(await resources.ListForTeacherUserAsync(teacherId, null), r => r.Id == file.Id);
+            Assert.Empty(await resources.ListFoldersForTeacherUserAsync(teacherId));
             await Assert.ThrowsAsync<ForbiddenException>(() => resources.GetForTeacherDownloadAsync(teacherId, file.Id));
 
             // Teachers only (changing the audience of the batch that is already shared): the teacher
@@ -12093,6 +12094,9 @@ namespace iucs.meettomanage.tests
             Assert.Equal(ResourceAudience.TeachersOnly, changed[0].Audience);
             Assert.Contains(await resources.ListForTeacherUserAsync(teacherId, null), r => r.Id == file.Id);
             Assert.Equal(file.Id, (await resources.GetForTeacherDownloadAsync(teacherId, file.Id)).Id);
+            // The teacher can browse to it: its folder is listed (the other batch's teacher gets none).
+            Assert.Contains(await resources.ListFoldersForTeacherUserAsync(teacherId), f => f.Id == folder.Id && f.Name == "Level 1");
+            Assert.Empty(await resources.ListFoldersForTeacherUserAsync(otherTeacherId));
             Assert.DoesNotContain(await portal.GetResourcesAsync(parent.User.Id), r => r.Id == file.Id);
             await Assert.ThrowsAsync<NotFoundException>(() => portal.GetResourceForDownloadAsync(parent.User.Id, file.Id));
 
