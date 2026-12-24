@@ -35,5 +35,10 @@ namespace iucs.meettomanage.application.Services
 
         /// <summary>Moves one file into a folder (null = top level).</summary>
         Task<ResourceDto> MoveResourceAsync(Guid resourceId, MoveResourceRequest request, CancellationToken cancellationToken = default);
+
+        Task<IReadOnlyList<ResourceFolderTeacherAccessDto>> ListTeacherAccessAsync(Guid folderId, CancellationToken cancellationToken = default);
+
+        Task<IReadOnlyList<ResourceFolderTeacherAccessDto>> SetTeacherAccessAsync(
+            Guid folderId, Guid actorUserId, SetResourceFolderTeacherAccessRequest request, CancellationToken cancellationToken = default);
     }
 }

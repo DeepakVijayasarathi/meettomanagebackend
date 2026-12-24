@@ -157,6 +157,7 @@ namespace iucs.meettomanage.domain.Data
         public DbSet<ResourceFolder> ResourceFolders => Set<ResourceFolder>();
         public DbSet<ResourceFolderAccess> ResourceFolderAccesses => Set<ResourceFolderAccess>();
         public DbSet<ResourceFolderBatchAccess> ResourceFolderBatchAccesses => Set<ResourceFolderBatchAccess>();
+        public DbSet<ResourceFolderTeacherAccess> ResourceFolderTeacherAccesses => Set<ResourceFolderTeacherAccess>();
 
         // Communication & auditing
         public DbSet<Notification> Notifications => Set<Notification>();

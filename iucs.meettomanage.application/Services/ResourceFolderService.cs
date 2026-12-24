@@ -44,12 +44,18 @@ namespace iucs.meettomanage.application.Services
                 .Select(g => new { FolderId = g.Key, Count = g.Count() })
                 .ToDictionaryAsync(x => x.FolderId, x => x.Count, cancellationToken);
 
+            var teacherSharedCounts = await _unitOfWork.Repository<ResourceFolderTeacherAccess>().Query()
+                .GroupBy(a => a.FolderId)
+                .Select(g => new { FolderId = g.Key, Count = g.Count() })
+                .ToDictionaryAsync(x => x.FolderId, x => x.Count, cancellationToken);
+
             return folders.Select(f => ToDto(
                 f,
                 fileCounts.GetValueOrDefault(f.Id),
                 folders.Count(c => c.ParentFolderId == f.Id),
                 sharedCounts.GetValueOrDefault(f.Id),
-                batchSharedCounts.GetValueOrDefault(f.Id))).ToList();
+                batchSharedCounts.GetValueOrDefault(f.Id),
+                teacherSharedCounts.GetValueOrDefault(f.Id))).ToList();
         }
 
         public async Task<ResourceFolderDto> CreateAsync(CreateResourceFolderRequest request, CancellationToken cancellationToken = default)
@@ -70,7 +76,7 @@ namespace iucs.meettomanage.application.Services
             await _unitOfWork.Repository<ResourceFolder>().AddAsync(folder, cancellationToken);
             await _auditLog.StageAsync(AuditAction.Create, nameof(ResourceFolder), folder.Id.ToString(), cancellationToken: cancellationToken);
             await _unitOfWork.SaveChangesAsync(cancellationToken);
-            return ToDto(folder, 0, 0, 0, 0);
+            return ToDto(folder, 0, 0, 0, 0, 0);
         }
 
         public async Task<ResourceFolderDto> UpdateAsync(Guid id, UpdateResourceFolderRequest request, CancellationToken cancellationToken = default)
@@ -111,7 +117,8 @@ namespace iucs.meettomanage.application.Services
             var subs = await _unitOfWork.Repository<ResourceFolder>().Query().CountAsync(f => f.ParentFolderId == id, cancellationToken);
             var shared = await _unitOfWork.Repository<ResourceFolderAccess>().Query().CountAsync(a => a.FolderId == id, cancellationToken);
             var sharedBatches = await _unitOfWork.Repository<ResourceFolderBatchAccess>().Query().CountAsync(a => a.FolderId == id, cancellationToken);
-            return ToDto(folder, files, subs, shared, sharedBatches);
+            var sharedTeachers = await _unitOfWork.Repository<ResourceFolderTeacherAccess>().Query().CountAsync(a => a.FolderId == id, cancellationToken);
+            return ToDto(folder, files, subs, shared, sharedBatches, sharedTeachers);
         }
 
         public async Task DeleteAsync(Guid id, bool deleteContents = false, CancellationToken cancellationToken = default)
@@ -144,6 +151,12 @@ namespace iucs.meettomanage.application.Services
             foreach (var row in batchAccess)
             {
                 _unitOfWork.Repository<ResourceFolderBatchAccess>().Remove(row);
+            }
+
+            foreach (var row in await _unitOfWork.Repository<ResourceFolderTeacherAccess>().TrackedQuery()
+                .Where(a => a.FolderId == id).ToListAsync(cancellationToken))
+            {
+                _unitOfWork.Repository<ResourceFolderTeacherAccess>().Remove(row);
             }
 
             _unitOfWork.Repository<ResourceFolder>().Remove(folder);
@@ -190,6 +203,11 @@ namespace iucs.meettomanage.application.Services
                 .Where(a => ids.Contains(a.FolderId)).ToListAsync(cancellationToken))
             {
                 _unitOfWork.Repository<ResourceFolderBatchAccess>().Remove(row);
+            }
+            foreach (var row in await _unitOfWork.Repository<ResourceFolderTeacherAccess>().TrackedQuery()
+                .Where(a => ids.Contains(a.FolderId)).ToListAsync(cancellationToken))
+            {
+                _unitOfWork.Repository<ResourceFolderTeacherAccess>().Remove(row);
             }
             foreach (var folder in await _unitOfWork.Repository<ResourceFolder>().TrackedQuery()
                 .Where(f => ids.Contains(f.Id)).ToListAsync(cancellationToken))
@@ -314,6 +332,73 @@ namespace iucs.meettomanage.application.Services
             return await ReadBatchAccessAsync(folderId, cancellationToken);
         }
 
+        public async Task<IReadOnlyList<ResourceFolderTeacherAccessDto>> ListTeacherAccessAsync(Guid folderId, CancellationToken cancellationToken = default)
+        {
+            await RequireFolderAsync(folderId, cancellationToken);
+            return await ReadTeacherAccessAsync(folderId, cancellationToken);
+        }
+
+        public async Task<IReadOnlyList<ResourceFolderTeacherAccessDto>> SetTeacherAccessAsync(
+            Guid folderId, Guid actorUserId, SetResourceFolderTeacherAccessRequest request, CancellationToken cancellationToken = default)
+        {
+            await RequireFolderAsync(folderId, cancellationToken);
+            var toAdd = request.AddTeacherProfileIds.Distinct().ToList();
+            var toRemove = request.RemoveTeacherProfileIds.Distinct().Except(toAdd).ToList();
+
+            var repo = _unitOfWork.Repository<ResourceFolderTeacherAccess>();
+            var existing = await repo.TrackedQuery().Where(a => a.FolderId == folderId).ToListAsync(cancellationToken);
+
+            if (toAdd.Count > 0)
+            {
+                var known = (await _unitOfWork.Repository<TeacherProfile>().Query()
+                        .Where(t => toAdd.Contains(t.Id)).Select(t => t.Id).ToListAsync(cancellationToken)).ToHashSet();
+                var missing = toAdd.FirstOrDefault(t => !known.Contains(t));
+                if (missing != Guid.Empty)
+                {
+                    throw new NotFoundException(nameof(TeacherProfile), missing);
+                }
+
+                var already = existing.Select(a => a.TeacherProfileId).ToHashSet();
+                foreach (var teacherId in toAdd.Where(t => !already.Contains(t)))
+                {
+                    await repo.AddAsync(new ResourceFolderTeacherAccess { FolderId = folderId, TeacherProfileId = teacherId, GrantedBy = actorUserId }, cancellationToken);
+                }
+            }
+
+            foreach (var row in existing.Where(a => toRemove.Contains(a.TeacherProfileId)))
+            {
+                repo.Remove(row);
+            }
+
+            if (toAdd.Count > 0 || toRemove.Count > 0)
+            {
+                await _auditLog.StageAsync(
+                    AuditAction.Update,
+                    "ResourceFolderTeacherSharing",
+                    folderId.ToString(),
+                    JsonSerializer.Serialize(new { shared = toAdd, unshared = toRemove }),
+                    cancellationToken);
+                await _unitOfWork.SaveChangesAsync(cancellationToken);
+            }
+
+            return await ReadTeacherAccessAsync(folderId, cancellationToken);
+        }
+
+        private async Task<IReadOnlyList<ResourceFolderTeacherAccessDto>> ReadTeacherAccessAsync(Guid folderId, CancellationToken cancellationToken)
+        {
+            var rows = await _unitOfWork.Repository<ResourceFolderTeacherAccess>().Query()
+                .Include(a => a.TeacherProfile).ThenInclude(t => t.User)
+                .Where(a => a.FolderId == folderId)
+                .OrderBy(a => a.TeacherProfile.User.FirstName)
+                .ToListAsync(cancellationToken);
+            return rows.Select(a => new ResourceFolderTeacherAccessDto
+            {
+                TeacherProfileId = a.TeacherProfileId,
+                TeacherName = $"{a.TeacherProfile.User.FirstName} {a.TeacherProfile.User.LastName}".Trim(),
+                SharedAtUtc = a.CreatedAtUtc,
+            }).ToList();
+        }
+
         public async Task<ResourceDto> MoveResourceAsync(Guid resourceId, MoveResourceRequest request, CancellationToken cancellationToken = default)
         {
             var resource = await _unitOfWork.Repository<Resource>().TrackedQuery()
@@ -396,7 +481,7 @@ namespace iucs.meettomanage.application.Services
 
         private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
-        private static ResourceFolderDto ToDto(ResourceFolder f, int files, int subfolders, int shared, int sharedBatches) => new()
+        private static ResourceFolderDto ToDto(ResourceFolder f, int files, int subfolders, int shared, int sharedBatches, int sharedTeachers) => new()
         {
             Id = f.Id,
             Name = f.Name,
@@ -406,6 +491,7 @@ namespace iucs.meettomanage.application.Services
             SubfolderCount = subfolders,
             SharedParentCount = shared,
             SharedBatchCount = sharedBatches,
+            SharedTeacherCount = sharedTeachers,
             CreatedAtUtc = f.CreatedAtUtc,
         };
     }

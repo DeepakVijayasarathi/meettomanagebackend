@@ -7971,6 +7971,55 @@ namespace iucs.meettomanage.domain.Migrations
                     b.ToTable("resource_folder_batch_accesses");
                 });
 
+            modelBuilder.Entity("iucs.meettomanage.domain.Entities.Resources.ResourceFolderTeacherAccess", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<DateTime?>("DeletedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at_utc");
+
+                    b.Property<Guid>("FolderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("folder_id");
+
+                    b.Property<Guid?>("GrantedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("granted_by");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<Guid>("TeacherProfileId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("teacher_profile_id");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.HasKey("Id")
+                        .HasName("pk_resource_folder_teacher_accesses");
+
+                    b.HasIndex("TeacherProfileId")
+                        .HasDatabaseName("ix_resource_folder_teacher_accesses_teacher_profile_id");
+
+                    b.HasIndex("FolderId", "TeacherProfileId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_resource_folder_teacher_accesses_folder_id_teacher_profile_")
+                        .HasFilter("\"is_deleted\" = FALSE");
+
+                    b.ToTable("resource_folder_teacher_accesses");
+                });
+
             modelBuilder.Entity("iucs.meettomanage.domain.Entities.Sessions.BrowserRecordingUpload", b =>
                 {
                     b.Property<Guid>("Id")
@@ -11131,6 +11180,27 @@ namespace iucs.meettomanage.domain.Migrations
                     b.Navigation("Batch");
 
                     b.Navigation("Folder");
+                });
+
+            modelBuilder.Entity("iucs.meettomanage.domain.Entities.Resources.ResourceFolderTeacherAccess", b =>
+                {
+                    b.HasOne("iucs.meettomanage.domain.Entities.Resources.ResourceFolder", "Folder")
+                        .WithMany()
+                        .HasForeignKey("FolderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_resource_folder_teacher_accesses_resource_folders_folder_id");
+
+                    b.HasOne("iucs.meettomanage.domain.Entities.Users.TeacherProfile", "TeacherProfile")
+                        .WithMany()
+                        .HasForeignKey("TeacherProfileId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_resource_folder_teacher_accesses_teacher_profiles_teacher_pr");
+
+                    b.Navigation("Folder");
+
+                    b.Navigation("TeacherProfile");
                 });
 
             modelBuilder.Entity("iucs.meettomanage.domain.Entities.Sessions.BrowserRecordingUpload", b =>

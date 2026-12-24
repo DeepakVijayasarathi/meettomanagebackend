@@ -51,7 +51,7 @@ namespace iucs.meettomanage.application.Services
                 .Select(v => v.ResourceId);
             var anyVisibilityRow = _unitOfWork.Repository<ResourceBatchVisibility>().Query()
                 .Select(v => v.ResourceId);
-            var teacherFolderIds = await GetTeacherFolderIdsAsync(batchIds, cancellationToken);
+            var teacherFolderIds = await GetTeacherFolderIdsAsync(userId, batchIds, cancellationToken);
 
             // The legacy single BatchId fallback applies only to resources with no per-batch share rows
             // at all; otherwise the rows (and their audience) are the whole answer. There is no
@@ -312,7 +312,7 @@ namespace iucs.meettomanage.application.Services
             var resource = await _unitOfWork.Repository<Resource>().GetByIdAsync(id, cancellationToken)
                 ?? throw new NotFoundException(nameof(Resource), id);
 
-            var teacherFolderIds = await GetTeacherFolderIdsAsync(batchIds, cancellationToken);
+            var teacherFolderIds = await GetTeacherFolderIdsAsync(userId, batchIds, cancellationToken);
             var hasShareRows = await _unitOfWork.Repository<ResourceBatchVisibility>()
                 .ExistsAsync(v => v.ResourceId == id, cancellationToken);
             var owns =
@@ -331,18 +331,20 @@ namespace iucs.meettomanage.application.Services
             return resource;
         }
 
-        /// <summary>Folders shared with any of the teacher's batches for teachers (audience not parents-only), with their subfolders.</summary>
-        private async Task<HashSet<Guid>> GetTeacherFolderIdsAsync(List<Guid> batchIds, CancellationToken cancellationToken)
+        /// <summary>
+        /// Folders shared with the teacher directly, or with any of their batches for teachers
+        /// (audience not parents-only), with their subfolders.
+        /// </summary>
+        private async Task<HashSet<Guid>> GetTeacherFolderIdsAsync(Guid userId, List<Guid> batchIds, CancellationToken cancellationToken)
         {
-            if (batchIds.Count == 0)
-            {
-                return [];
-            }
-
             var roots = await _unitOfWork.Repository<ResourceFolderBatchAccess>().Query()
                 .Where(a => batchIds.Contains(a.BatchId) && a.Audience != ResourceAudience.ParentsOnly)
                 .Select(a => a.FolderId)
                 .ToListAsync(cancellationToken);
+            roots.AddRange(await _unitOfWork.Repository<ResourceFolderTeacherAccess>().Query()
+                .Where(a => a.TeacherProfile.UserId == userId)
+                .Select(a => a.FolderId)
+                .ToListAsync(cancellationToken));
             if (roots.Count == 0)
             {
                 return [];

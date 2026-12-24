@@ -33,6 +33,7 @@ namespace iucs.meettomanage.application.Dto.Resources
 
         /// <summary>Batches this folder is shared with directly (every enrolled parent in them sees it).</summary>
         public int SharedBatchCount { get; set; }
+        public int SharedTeacherCount { get; set; }
 
         public DateTime CreatedAtUtc { get; set; }
     }
@@ -118,5 +119,18 @@ namespace iucs.meettomanage.application.Dto.Resources
     {
         /// <summary>Destination folder; null = top level.</summary>
         public Guid? FolderId { get; set; }
+    }
+
+    public class ResourceFolderTeacherAccessDto
+    {
+        public Guid TeacherProfileId { get; set; }
+        public string TeacherName { get; set; } = string.Empty;
+        public DateTime SharedAtUtc { get; set; }
+    }
+
+    public class SetResourceFolderTeacherAccessRequest
+    {
+        public List<Guid> AddTeacherProfileIds { get; set; } = new();
+        public List<Guid> RemoveTeacherProfileIds { get; set; } = new();
     }
 }
