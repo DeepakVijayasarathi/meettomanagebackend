@@ -76,9 +76,12 @@ namespace iucs.meettomanage.application.Services
             Guid userId,
             CancellationToken cancellationToken = default)
         {
-            var resources = await ListForTeacherUserAsync(userId, null, cancellationToken);
-            var wanted = resources.Where(r => r.FolderId.HasValue).Select(r => r.FolderId!.Value).ToHashSet();
-            if (wanted.Count == 0)
+            var (batchIds, _) = await ResolveTeacherScopeAsync(userId, cancellationToken);
+            var visibleFolderIds = await GetTeacherFolderIdsAsync(userId, batchIds, cancellationToken);
+            var visibleResources = await ListForTeacherUserAsync(userId, null, cancellationToken);
+            visibleFolderIds.UnionWith(
+                visibleResources.Where(resource => resource.FolderId.HasValue).Select(resource => resource.FolderId!.Value));
+            if (visibleFolderIds.Count == 0)
             {
                 return new List<TeacherResourceFolderDto>();
             }
@@ -88,14 +91,16 @@ namespace iucs.meettomanage.application.Services
                 .ToListAsync(cancellationToken);
             var byId = all.ToDictionary(f => f.Id);
 
-            // Keep each folder that holds a visible file plus every ancestor, so the tree can be walked from the top.
-            var keep = new HashSet<Guid>();
-            foreach (var id in wanted)
+            // Include every folder reachable through a share, even if it is empty, plus
+            // ancestors needed to preserve the folder tree without exposing their siblings.
+            var keep = new HashSet<Guid>(visibleFolderIds);
+            foreach (var id in visibleFolderIds)
             {
-                Guid? cursor = id;
-                while (cursor.HasValue && byId.TryGetValue(cursor.Value, out var f) && keep.Add(f.Id))
+                var cursor = byId.TryGetValue(id, out var folder) ? folder.ParentFolderId : null;
+                while (cursor.HasValue && byId.TryGetValue(cursor.Value, out var parent))
                 {
-                    cursor = f.ParentFolderId;
+                    keep.Add(parent.Id);
+                    cursor = parent.ParentFolderId;
                 }
             }
 

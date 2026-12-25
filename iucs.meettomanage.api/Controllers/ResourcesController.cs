@@ -74,7 +74,7 @@ namespace iucs.meettomanage.api.Controllers
             return Ok(await _resourceService.ListForTeacherUserAsync(userId, type, cancellationToken));
         }
 
-        /// <summary>Teacher portal: the folders (and their parents) holding files this teacher can open.</summary>
+        /// <summary>Teacher portal: folders shared with this teacher, including empty folders and their ancestors.</summary>
         [HttpGet("mine/folders")]
         [Authorize(Roles = nameof(UserRole.Teacher))]
         [AcademyFeaturePath("resources")]
