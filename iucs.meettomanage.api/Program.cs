@@ -184,6 +184,8 @@ builder.Services.Add(new ServiceDescriptor(typeof(IDirectUploadStorage), sp => s
 // Parses uploaded bulk-import spreadsheets (.csv/.xlsx) for Users/Students/Departments/
 // Courses/Package Plans/Quiz Questions — stateless, so singleton is fine.
 builder.Services.AddSingleton<IBulkFileReader, BulkFileReader>();
+// PowerPoint resources are shown in class as a PDF made by LibreOffice (installed in the Docker image).
+builder.Services.AddSingleton<iucs.meettomanage.api.Services.SlidePdfConverter>();
 // Signs room-scoped Jitsi join tokens from the DB "jitsi" integration's appId/appSecret;
 // no-ops (null token, unsigned join) until an admin sets them — see JITSI_ARCHITECTURE.md.
 builder.Services.AddSingleton<IJitsiTokenService, JitsiTokenService>();

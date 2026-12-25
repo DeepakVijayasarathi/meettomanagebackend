@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using iucs.meettomanage.api.Auth;
+using iucs.meettomanage.api.Services;
 using iucs.meettomanage.api.Tenancy;
 using iucs.meettomanage.application.Common;
 using iucs.meettomanage.application.Common.Interfaces;
@@ -36,9 +37,11 @@ namespace iucs.meettomanage.api.Controllers
         private readonly IResourceService _resourceService;
         private readonly IFileStorage _fileStorage;
         private readonly IDirectUploadStorage _directUploads;
+        private readonly SlidePdfConverter _slides;
 
-        public ResourcesController(IResourceService resourceService, IFileStorage fileStorage, IDirectUploadStorage directUploads)
+        public ResourcesController(IResourceService resourceService, IFileStorage fileStorage, IDirectUploadStorage directUploads, SlidePdfConverter slides)
         {
+            _slides = slides;
             _resourceService = resourceService;
             _fileStorage = fileStorage;
             _directUploads = directUploads;
@@ -114,10 +117,11 @@ namespace iucs.meettomanage.api.Controllers
         [HttpGet("{id:guid}/mine/download")]
         [Authorize(Roles = nameof(UserRole.Teacher))]
         [AcademyFeaturePath("resources")]
-        public async Task<IActionResult> DownloadMine(Guid id, CancellationToken cancellationToken)
+        public async Task<IActionResult> DownloadMine(Guid id, CancellationToken cancellationToken, [FromQuery] bool asPdf = false)
         {
             var userId = Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
             var resource = await _resourceService.GetForTeacherDownloadAsync(userId, id, cancellationToken);
+            if (asPdf && await SlidesAsPdfAsync(resource.FileUrl, resource.Title, cancellationToken) is { } pdf) return pdf;
             var stream = await _fileStorage.OpenReadAsync(resource.FileUrl, cancellationToken);
 
             if (stream is null)
@@ -237,10 +241,18 @@ namespace iucs.meettomanage.api.Controllers
             return NoContent();
         }
 
+        /// <summary>A presentation as a PDF for the in-class viewer; null sends the original file instead.</summary>
+        private async Task<IActionResult?> SlidesAsPdfAsync(string fileKey, string title, CancellationToken cancellationToken)
+        {
+            if (!SlidePdfConverter.CanConvert(fileKey)) return null;
+            var pdf = await _slides.ConvertAsync(fileKey, () => _fileStorage.OpenReadAsync(fileKey, cancellationToken), cancellationToken);
+            return pdf is null ? null : File(pdf, "application/pdf", $"{title}.pdf");
+        }
+
         [HttpGet("{id:guid}/download")]
         [Authorize(Roles = $"{nameof(UserRole.Admin)},{nameof(UserRole.SubAdmin)},{nameof(UserRole.AdmissionTeam)}")]
         [HasPermission(PermissionModule.ContentAccessManagement, PermissionAction.View)]
-        public async Task<IActionResult> Download(Guid id, CancellationToken cancellationToken)
+        public async Task<IActionResult> Download(Guid id, CancellationToken cancellationToken, [FromQuery] bool asPdf = false)
         {
             var resource = await _resourceService.GetForDownloadAsync(id, cancellationToken);
 
@@ -253,6 +265,7 @@ namespace iucs.meettomanage.api.Controllers
                 return Ok(new { externalUrl = external.ToString() });
             }
 
+            if (asPdf && await SlidesAsPdfAsync(resource.FileUrl, resource.Title, cancellationToken) is { } pdf) return pdf;
             var stream = await _fileStorage.OpenReadAsync(resource.FileUrl, cancellationToken);
 
             if (stream is null)
