@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using System.Security.Claims;
 using iucs.meettomanage.api.Auth;
 using iucs.meettomanage.application.Dto.Operations;
@@ -8,6 +9,9 @@ using Microsoft.AspNetCore.Mvc;
 namespace iucs.meettomanage.api.Controllers;
 
 [ApiController]
+// Office screen only: parents hold BillingFinance/Communication View and teachers Payouts View
+// for their own pages, which is not a licence to read these academy-wide lists.
+[Authorize(Roles = OfficeRoles.All)]
 [Route("api/growth-operations")]
 public class GrowthOperationsController(IGrowthOperationsService service) : ControllerBase
 {

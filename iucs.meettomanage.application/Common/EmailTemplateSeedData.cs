@@ -38,7 +38,7 @@ namespace iucs.meettomanage.application.Common
               <div style="padding:28px;border:1px solid #E5E7EB;border-top:none;border-radius:0 0 8px 8px;color:#1F2937;font-size:14px;line-height:1.6;">
                 {bodyHtml}
               </div>
-              <p style="color:#9CA3AF;font-size:12px;text-align:center;margin-top:16px;">
+              <p style="color:#6B7280;font-size:12px;text-align:center;margin-top:16px;">
                 {OrgNameToken} &middot; Read &middot; Write &middot; Speak
               </p>
             </div>

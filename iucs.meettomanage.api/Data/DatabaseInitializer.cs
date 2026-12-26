@@ -44,6 +44,9 @@ namespace iucs.meettomanage.api.Data
             await SeedSettingsAsync(context);
             await SeedPermissionModulesAsync(context);
             await SeedRolesAsync(context);
+            // The backfill reads roles from the database; unsaved, a new academy's teachers only got
+            // their extra grants (Student Doubts) after the next restart.
+            await context.SaveChangesAsync();
             await BackfillSystemRolePermissionsAsync(context);
             await SeedMenusAsync(context);
             await RemoveRetiredMenusAsync(context);
@@ -73,6 +76,7 @@ namespace iucs.meettomanage.api.Data
             await EnsureJitsiAutoRecordConfigAsync(context);
             await SeedEmailTemplatesAsync(context);
             await ReconcileJoinLinkEmailTemplatesAsync(context);
+            await ReconcileEmailFooterContrastAsync(context);
             await ReconcilePayoutEmailTemplatesAsync(context);
             await ReconcileLeaveNotifyParentEmailTemplateAsync(context);
             await EnsureDemoCancelledLeaveEmailTemplateAsync(context);
@@ -603,6 +607,20 @@ namespace iucs.meettomanage.api.Data
 
                 context.RolePermissions.RemoveRange(role.Permissions);
                 context.RoleDefinitions.Remove(role);
+            }
+        }
+
+        /// <summary>
+        /// The email footer's light grey failed the contrast check on white. Changes only that exact
+        /// seeded style, so anything an academy wrote itself is left alone.
+        /// </summary>
+        private static async Task ReconcileEmailFooterContrastAsync(MeetToManageDbContext context)
+        {
+            const string faint = "color:#9CA3AF;font-size:12px";
+            var templates = await context.EmailTemplates.Where(t => t.HtmlBody.Contains(faint)).ToListAsync();
+            foreach (var template in templates)
+            {
+                template.HtmlBody = template.HtmlBody.Replace(faint, "color:#6B7280;font-size:12px");
             }
         }
 

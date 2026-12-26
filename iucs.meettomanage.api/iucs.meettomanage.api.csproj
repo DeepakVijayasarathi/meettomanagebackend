@@ -45,4 +45,11 @@
     <EmbeddedResource Include="Assets\invoice-logo.png" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Local-storage files from a developer run are data, never part of the build: publishing them
+         made /app/uploads root-owned in the image, so a fresh install could not save uploads. -->
+    <Content Remove="uploads\**" />
+    <None Remove="uploads\**" />
+  </ItemGroup>
+
 </Project>

@@ -6,6 +6,7 @@ namespace iucs.meettomanage.application.Common.Interfaces
     /// </summary>
     public interface IEmailSender
     {
-        Task SendAsync(string toEmail, string subject, string body, CancellationToken cancellationToken = default);
+        /// <returns>False when nothing was sent (no deliverable address, or email isn't set up). Throws if the provider refuses.</returns>
+        Task<bool> SendAsync(string toEmail, string subject, string body, CancellationToken cancellationToken = default);
     }
 }

@@ -28,6 +28,7 @@ namespace iucs.meettomanage.api.Controllers
 
         /// <summary>Every Coordinator/Relationship Manager/Admission/Admin account, for the compensation-settings screen.</summary>
         [HttpGet("eligible-staff")]
+        [Authorize(Roles = OfficeRoles.All)]
         [HasPermission(PermissionModule.Payouts, PermissionAction.View)]
         public async Task<ActionResult<IReadOnlyList<EligibleStaffDto>>> ListEligibleStaff(CancellationToken cancellationToken)
         {
@@ -36,6 +37,7 @@ namespace iucs.meettomanage.api.Controllers
 
         /// <summary>Sets or edits one staff member's fixed salary or collection percentage.</summary>
         [HttpPut("compensation/{userId:guid}")]
+        [Authorize(Roles = OfficeRoles.All)]
         [HasPermission(PermissionModule.Payouts, PermissionAction.Edit)]
         public async Task<ActionResult<StaffCompensationSettingDto>> SetCompensation(
             Guid userId, SaveStaffCompensationRequest request, CancellationToken cancellationToken)
@@ -54,6 +56,7 @@ namespace iucs.meettomanage.api.Controllers
 
         /// <summary>Admin/Management oversight: any one staff member's current month plus history.</summary>
         [HttpGet("{userId:guid}")]
+        [Authorize(Roles = OfficeRoles.All)]
         [HasPermission(PermissionModule.Payouts, PermissionAction.View)]
         public async Task<ActionResult<StaffEarningsDto>> Get(Guid userId, CancellationToken cancellationToken)
         {
@@ -62,6 +65,7 @@ namespace iucs.meettomanage.api.Controllers
 
         /// <summary>Corrects a frozen (past-month) payout's payable amount, even after it was paid; kept in its history.</summary>
         [HttpPut("{id:guid}/amount")]
+        [Authorize(Roles = OfficeRoles.All)]
         [HasPermission(PermissionModule.Payouts, PermissionAction.Edit)]
         public async Task<ActionResult<StaffPayoutDto>> Adjust(Guid id, AdjustStaffPayoutRequest request, CancellationToken cancellationToken)
         {
@@ -70,6 +74,7 @@ namespace iucs.meettomanage.api.Controllers
 
         /// <summary>Every correction made to a frozen payout, newest first.</summary>
         [HttpGet("{id:guid}/history")]
+        [Authorize(Roles = OfficeRoles.All)]
         [HasPermission(PermissionModule.Payouts, PermissionAction.View)]
         public async Task<ActionResult<IReadOnlyList<PayoutChangeDto>>> History(Guid id, CancellationToken cancellationToken)
         {
@@ -78,6 +83,7 @@ namespace iucs.meettomanage.api.Controllers
 
         /// <summary>Marks a frozen (past-month) payout as paid.</summary>
         [HttpPost("{id:guid}/mark-paid")]
+        [Authorize(Roles = OfficeRoles.All)]
         [HasPermission(PermissionModule.Payouts, PermissionAction.Edit)]
         public async Task<ActionResult<StaffPayoutDto>> MarkPaid(Guid id, CancellationToken cancellationToken)
         {

@@ -648,15 +648,12 @@ namespace iucs.meettomanage.api.Hubs
                     && Guid.TryParse(sessionId, out var sessionGuid)
                     && Guid.TryParse(Context.User?.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
                 {
-                    // Real departure time, for payout accuracy (see CaptureLeaveAttendanceAsync's
-                    // own doc comment) — teacher-only, since that's the side payout accuracy
-                    // depends on. CancellationToken.None, deliberately: this covers the
+                    // Real departure time (see CaptureLeaveAttendanceAsync's own doc comment): the
+                    // teacher's drives payout accuracy, a student's completes the attendance
+                    // record. CancellationToken.None, deliberately: this covers the
                     // abrupt-disconnect (network drop) case too, and Context.ConnectionAborted
                     // may already be signalled by the time OnDisconnectedAsync runs.
-                    if (removedState.Role == "teacher")
-                    {
-                        await _academicOpsService.CaptureLeaveAttendanceAsync(sessionGuid, userId, CancellationToken.None);
-                    }
+                    await _academicOpsService.CaptureLeaveAttendanceAsync(sessionGuid, userId, CancellationToken.None);
 
                     // Durable event-log row for BOTH roles — see IClassSessionEventLogService.
                     // Best-effort; never allowed to affect the leave itself.

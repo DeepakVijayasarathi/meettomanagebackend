@@ -30,14 +30,16 @@ public sealed class AcademyFeatureAccessMiddleware(RequestDelegate next)
     public async Task InvokeAsync(HttpContext http)
     {
         var endpoint = http.GetEndpoint();
-        if (http.User.Identity?.IsAuthenticated != true
-            || endpoint?.Metadata.GetMetadata<IgnoreAcademyFeatureAttribute>() is not null)
+        // No endpoint means an unknown address: let it fall through to the usual 404.
+        if (endpoint is null
+            || http.User.Identity?.IsAuthenticated != true
+            || endpoint.Metadata.GetMetadata<IgnoreAcademyFeatureAttribute>() is not null)
         {
             await next(http);
             return;
         }
 
-        var modules = endpoint!.Metadata.GetOrderedMetadata<IAuthorizeData>()
+        var modules = endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>()
             .Select(data => data.Policy)
             .Where(policy => policy?.StartsWith(HasPermissionAttribute.PolicyPrefix, StringComparison.Ordinal) == true)
             .Select(policy => policy![HasPermissionAttribute.PolicyPrefix.Length..].Split(':', 2)[0])

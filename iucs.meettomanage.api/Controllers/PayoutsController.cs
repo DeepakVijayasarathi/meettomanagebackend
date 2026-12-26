@@ -22,6 +22,7 @@ namespace iucs.meettomanage.api.Controllers
 
         /// <summary>Visibility rule: admin (or a sub-admin role granted the Payouts module) sees all payouts.</summary>
         [HttpGet]
+        [Authorize(Roles = OfficeRoles.All)]
         [HasPermission(PermissionModule.Payouts, PermissionAction.View)]
         public async Task<ActionResult<IReadOnlyList<PayoutDto>>> List(
             [FromQuery] int? year,
@@ -55,6 +56,7 @@ namespace iucs.meettomanage.api.Controllers
 
         /// <summary>Adds a manual addition (positive) or deduction (negative) line to a payout, in any status.</summary>
         [HttpPost("{id:guid}/items")]
+        [Authorize(Roles = OfficeRoles.All)]
         [HasPermission(PermissionModule.Payouts, PermissionAction.Edit)]
         public async Task<ActionResult<PayoutDto>> AddItem(
             Guid id,
@@ -66,6 +68,7 @@ namespace iucs.meettomanage.api.Controllers
 
         /// <summary>Every manual correction made to a payout, newest first.</summary>
         [HttpGet("{id:guid}/history")]
+        [Authorize(Roles = OfficeRoles.All)]
         [HasPermission(PermissionModule.Payouts, PermissionAction.View)]
         public async Task<ActionResult<IReadOnlyList<PayoutChangeDto>>> History(Guid id, CancellationToken cancellationToken)
         {
@@ -74,6 +77,7 @@ namespace iucs.meettomanage.api.Controllers
 
         /// <summary>Admin correction to one accrued line item -- the only way to act on a RequiresReview flag. Allowed after finalizing too; every correction is kept in the payout's history.</summary>
         [HttpPut("{id:guid}/items/{itemId:guid}")]
+        [Authorize(Roles = OfficeRoles.All)]
         [HasPermission(PermissionModule.Payouts, PermissionAction.Edit)]
         public async Task<ActionResult<PayoutDto>> AdjustItem(
             Guid id,
@@ -89,6 +93,7 @@ namespace iucs.meettomanage.api.Controllers
         /// scheduled, waiting for a decision (pending=true) or already decided (pending=false).
         /// </summary>
         [HttpGet("approvals")]
+        [Authorize(Roles = OfficeRoles.All)]
         [HasPermission(PermissionModule.Payouts, PermissionAction.View)]
         public async Task<ActionResult<IReadOnlyList<PayoutApprovalDto>>> ListApprovals(
             [FromQuery] bool pending = true,
@@ -99,6 +104,7 @@ namespace iucs.meettomanage.api.Controllers
 
         /// <summary>The recordings of the class behind an approval row, so the reviewer can watch it before deciding.</summary>
         [HttpGet("approvals/{itemId:guid}/recordings")]
+        [Authorize(Roles = OfficeRoles.All)]
         [HasPermission(PermissionModule.Payouts, PermissionAction.View)]
         public async Task<ActionResult<IReadOnlyList<SessionRecordingDto>>> ListApprovalRecordings(
             Guid itemId,
@@ -109,6 +115,7 @@ namespace iucs.meettomanage.api.Controllers
 
         /// <summary>Approve a short class for full payout, partial payout, or reject it.</summary>
         [HttpPost("approvals/{itemId:guid}/decide")]
+        [Authorize(Roles = OfficeRoles.All)]
         [HasPermission(PermissionModule.Payouts, PermissionAction.Approve)]
         public async Task<ActionResult<PayoutApprovalDto>> DecideApproval(
             Guid itemId,
@@ -121,6 +128,7 @@ namespace iucs.meettomanage.api.Controllers
 
         /// <summary>Locks the month's total and emails the statement to the teacher.</summary>
         [HttpPost("{id:guid}/finalize")]
+        [Authorize(Roles = OfficeRoles.All)]
         [HasPermission(PermissionModule.Payouts, PermissionAction.Approve)]
         public async Task<ActionResult<PayoutDto>> Finalize(Guid id, CancellationToken cancellationToken)
         {
@@ -128,6 +136,7 @@ namespace iucs.meettomanage.api.Controllers
         }
 
         [HttpPost("{id:guid}/mark-paid")]
+        [Authorize(Roles = OfficeRoles.All)]
         [HasPermission(PermissionModule.Payouts, PermissionAction.Edit)]
         public async Task<ActionResult<PayoutDto>> MarkPaid(Guid id, CancellationToken cancellationToken)
         {
@@ -147,6 +156,7 @@ namespace iucs.meettomanage.api.Controllers
         }
 
         [HttpGet]
+        [Authorize(Roles = OfficeRoles.All)]
         [HasPermission(PermissionModule.Payouts, PermissionAction.View)]
         public async Task<ActionResult<IReadOnlyList<PayoutRateDto>>> List(
             [FromQuery] Guid? teacherProfileId,
@@ -157,6 +167,7 @@ namespace iucs.meettomanage.api.Controllers
 
         /// <summary>Configurable per-session rate by teacher and class duration.</summary>
         [HttpPost]
+        [Authorize(Roles = OfficeRoles.All)]
         [HasPermission(PermissionModule.Payouts, PermissionAction.Edit)]
         public async Task<ActionResult<PayoutRateDto>> SetRate(
             SavePayoutRateRequest request,

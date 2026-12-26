@@ -44,3 +44,6 @@ publish/
 
 ## Local publish output
 .deploy/
+
+## Files saved by Storage:Provider=Local on a developer machine
+iucs.meettomanage.api/uploads/

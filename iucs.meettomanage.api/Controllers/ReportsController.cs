@@ -98,6 +98,7 @@ namespace iucs.meettomanage.api.Controllers
         /// delivers them, and Bulk Email History shows progress.
         /// </summary>
         [HttpPost("bulk-email")]
+        [Authorize(Roles = OfficeRoles.All)]
         [HasPermission(PermissionModule.Communication, PermissionAction.Create)]
         public async Task<ActionResult<BulkEmailResultDto>> BulkEmail(
             BulkEmailRequest request,
@@ -108,6 +109,7 @@ namespace iucs.meettomanage.api.Controllers
 
         /// <summary>Live recipient count for the compose screen (same rule as the send).</summary>
         [HttpGet("bulk-email/recipients")]
+        [Authorize(Roles = OfficeRoles.All)]
         [HasPermission(PermissionModule.Communication, PermissionAction.View)]
         public async Task<ActionResult<BulkEmailResultDto>> BulkEmailRecipients(
             [FromQuery] Guid? batchId,
@@ -118,6 +120,7 @@ namespace iucs.meettomanage.api.Controllers
 
         /// <summary>Past Bulk Email sends, newest first.</summary>
         [HttpGet("bulk-email/history")]
+        [Authorize(Roles = OfficeRoles.All)]
         [HasPermission(PermissionModule.Communication, PermissionAction.View)]
         public async Task<ActionResult<IReadOnlyList<BulkEmailHistoryItemDto>>> BulkEmailHistory(CancellationToken cancellationToken)
         {
@@ -126,6 +129,7 @@ namespace iucs.meettomanage.api.Controllers
 
         /// <summary>One blast's recipients, delivery status and replies.</summary>
         [HttpGet("bulk-email/history/{id:guid}")]
+        [Authorize(Roles = OfficeRoles.All)]
         [HasPermission(PermissionModule.Communication, PermissionAction.View)]
         public async Task<ActionResult<BulkEmailBlastDetailDto>> BulkEmailHistoryDetail(Guid id, CancellationToken cancellationToken)
         {
@@ -137,6 +141,7 @@ namespace iucs.meettomanage.api.Controllers
         /// History"'s other view. Optional <paramref name="type"/> narrows to one NotificationType.
         /// </summary>
         [HttpGet("email-history")]
+        [Authorize(Roles = OfficeRoles.All)]
         [HasPermission(PermissionModule.Communication, PermissionAction.View)]
         public async Task<ActionResult<IReadOnlyList<EmailHistoryItemDto>>> EmailHistory(
             [FromQuery] NotificationType? type,

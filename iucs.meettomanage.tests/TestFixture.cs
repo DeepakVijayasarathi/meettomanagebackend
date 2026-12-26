@@ -28,10 +28,13 @@ namespace iucs.meettomanage.tests
     {
         public List<(string To, string Subject, string Body)> Sent { get; } = [];
 
-        public Task SendAsync(string toEmail, string subject, string body, CancellationToken cancellationToken = default)
+        /// <summary>Set to false to act like an academy whose email isn't set up.</summary>
+        public bool Delivers { get; set; } = true;
+
+        public Task<bool> SendAsync(string toEmail, string subject, string body, CancellationToken cancellationToken = default)
         {
-            Sent.Add((toEmail, subject, body));
-            return Task.CompletedTask;
+            if (Delivers) Sent.Add((toEmail, subject, body));
+            return Task.FromResult(Delivers);
         }
     }
 
@@ -50,7 +53,7 @@ namespace iucs.meettomanage.tests
     /// caller treats email delivery as best-effort rather than letting it fail the request.</summary>
     public class ThrowingEmailSender : IEmailSender
     {
-        public Task SendAsync(string toEmail, string subject, string body, CancellationToken cancellationToken = default)
+        public Task<bool> SendAsync(string toEmail, string subject, string body, CancellationToken cancellationToken = default)
         {
             throw new InvalidOperationException("Simulated SMTP failure.");
         }

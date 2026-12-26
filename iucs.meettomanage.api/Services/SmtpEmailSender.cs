@@ -38,14 +38,14 @@ namespace iucs.meettomanage.api.Services
 
         private string? ResendApiKey => _configuration["Resend:ApiKey"] is { Length: > 0 } key ? key : null;
 
-        public async Task SendAsync(string toEmail, string subject, string body, CancellationToken cancellationToken = default)
+        public async Task<bool> SendAsync(string toEmail, string subject, string body, CancellationToken cancellationToken = default)
         {
             // A parent with no email (demo booked by phone, or a no-email account's internal
             // login key) has nothing to deliver to — skip quietly rather than bounce or fail the
             // caller's own action. They're reached on WhatsApp instead.
             if (!application.Common.ParentLogin.IsDeliverable(toEmail))
             {
-                return;
+                return false;
             }
 
             // Demo and seed accounts use example.com-style addresses; providers reject them (Resend
@@ -53,7 +53,7 @@ namespace iucs.meettomanage.api.Services
             if (application.Common.ParentLogin.IsReservedTestAddress(toEmail))
             {
                 _logger.LogDebug("Skipping email to reserved test domain for {Subject}", subject);
-                return;
+                return false;
             }
 
             // MailMessage splits a comma/semicolon-separated "to" into several recipients, and the
@@ -75,7 +75,7 @@ namespace iucs.meettomanage.api.Services
                 if (ResendApiKey is not null)
                 {
                     await SendViaResendAsync(toEmail, subject, body, cancellationToken);
-                    return;
+                    return true;
                 }
                 // Never log the rendered body: it routinely carries a temporary password
                 // (welcome-credentials), review notes, or other content not meant for the
@@ -83,7 +83,7 @@ namespace iucs.meettomanage.api.Services
                 _logger.LogInformation(
                     "EMAIL (not sent — SMTP integration disabled or unconfigured) to {To} | {Subject}",
                     toEmail, subject);
-                return;
+                return false;
             }
 
             var fromAddress = Value(config, "fromAddress") ?? Value(config, "username") ?? "no-reply@meettomanage.cloud";
@@ -106,6 +106,7 @@ namespace iucs.meettomanage.api.Services
 
             await client.SendMailAsync(message, cancellationToken);
             _logger.LogInformation("EMAIL sent to {To} via {Host}:{Port} | {Subject}", toEmail, host, port, subject);
+            return true;
         }
 
         /// <summary>Resend HTTP API (https://resend.com/docs/api-reference/emails/send-email). Throws on a refused send.</summary>

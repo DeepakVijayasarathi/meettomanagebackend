@@ -1389,6 +1389,27 @@ namespace iucs.meettomanage.tests
             Assert.Equal(AttendanceStatus.Present, row.Status);
         }
 
+        [Fact]
+        public async Task StudentAttendance_RecordsLeaveTime_AndARejoinKeepsTheFirstJoin()
+        {
+            var (batch, _, session) = await SeedBatchWithSessionAsync(totalSessions: 1);
+            var parentUser = await _db.SeedUserAsync("leave-parent@test.com", "x", UserRole.Parent);
+            var child = new Child { ParentProfile = new ParentProfile { UserId = parentUser.Id }, FirstName = "Asha", LastName = "Student" };
+            _db.Context.Add(new BatchEnrollment { Batch = batch, Child = child, Status = EnrollmentStatus.Active });
+            await _db.Context.SaveChangesAsync();
+            var ops = CreateAcademicOpsService();
+            SessionAttendance Row() => _db.Context.SessionAttendances.AsNoTracking().Single(a => a.ClassSessionId == session.Id && a.ChildId == child.Id);
+
+            await ops.CaptureJoinAttendanceAsync(session.Id, parentUser.Id);
+            var firstJoin = Row().JoinedAtUtc;
+            await ops.CaptureLeaveAttendanceAsync(session.Id, parentUser.Id);
+            Assert.NotNull(Row().LeftAtUtc);
+
+            await ops.CaptureJoinAttendanceAsync(session.Id, parentUser.Id);
+            Assert.Null(Row().LeftAtUtc);
+            Assert.Equal(firstJoin, Row().JoinedAtUtc);
+        }
+
         /// <summary>
         /// Caught by reasoning through "what if the teacher's network drops mid-class": SignalR's
         /// automatic reconnect calls JoinSession again after a brief drop, which used to

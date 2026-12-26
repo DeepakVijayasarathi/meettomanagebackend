@@ -715,7 +715,12 @@ namespace iucs.meettomanage.application.Services
                         break;
 
                     default:
-                        await _emailSender.SendAsync(user.Email, subject, emailHtmlBody, cancellationToken);
+                        if (!await _emailSender.SendAsync(user.Email, subject, emailHtmlBody, cancellationToken))
+                        {
+                            throw new DomainValidationException(
+                                "The email was not sent: email delivery isn't set up, or this address can't receive mail. The PIN was not changed.");
+                        }
+
                         break;
                 }
             }

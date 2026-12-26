@@ -680,7 +680,7 @@ namespace iucs.meettomanage.application.Services
                     }
                     else
                     {
-                        recipient.ErrorMessage = "Email delivery failed.";
+                        recipient.ErrorMessage = "Not sent: delivery failed, or email is not set up.";
                         blast.FailureCount++;
                     }
 

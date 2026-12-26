@@ -95,9 +95,21 @@ namespace iucs.meettomanage.application.Services
 
         public async Task<TestAiChatResponse> TestAiAsync(TestAiChatRequest request, CancellationToken cancellationToken = default)
         {
-            var answer = await AskAiAsync((request.Message ?? string.Empty).Trim(), Array.Empty<ChatMessage>(), requireEnabled: false, cancellationToken)
-                ?? throw new DomainValidationException("AI is not configured. Save an endpoint and model first.");
-            return new TestAiChatResponse { Answer = answer };
+            string? answer;
+            try
+            {
+                answer = await AskAiAsync((request.Message ?? string.Empty).Trim(), Array.Empty<ChatMessage>(), requireEnabled: false, cancellationToken);
+            }
+            catch (InvalidOperationException ex)
+            {
+                // A test button must say what's wrong ("AI is not set up on this platform"), not fail.
+                throw new DomainValidationException(ex.Message);
+            }
+
+            return new TestAiChatResponse
+            {
+                Answer = answer ?? throw new DomainValidationException("AI is not configured. Save an endpoint and model first."),
+            };
         }
 
         public async Task<AiModelListDto> ListAiModelsAsync(CancellationToken cancellationToken = default)

@@ -172,7 +172,20 @@ namespace iucs.meettomanage.application.Services
                             .Where(x => x.UserId == userId)
                             .ToListAsync(cancellationToken);
 
-                        entries.AddRange(children.Select(c => new AttendanceEntryDto
+                        // A child rejoining keeps the first join time and is no longer "left"
+                        // (same rule as the teacher's reconnect above).
+                        var joinedIds = children.Select(c => c.Id).ToList();
+                        var returning = await _unitOfWork.Repository<SessionAttendance>().TrackedQuery()
+                            .Where(a => a.ClassSessionId == sessionId && a.ChildId != null && joinedIds.Contains(a.ChildId!.Value) && a.JoinedAtUtc != null)
+                            .ToListAsync(cancellationToken);
+                        foreach (var row in returning)
+                        {
+                            row.Status = AttendanceStatus.Present;
+                            row.LeftAtUtc = null;
+                        }
+
+                        var returningIds = returning.Select(a => a.ChildId!.Value).ToHashSet();
+                        entries.AddRange(children.Where(c => !returningIds.Contains(c.Id)).Select(c => new AttendanceEntryDto
                         {
                             ChildId = c.Id,
                             Status = AttendanceStatus.Present,
@@ -214,6 +227,7 @@ namespace iucs.meettomanage.application.Services
 
                 if (entries.Count == 0)
                 {
+                    await _unitOfWork.SaveChangesAsync(cancellationToken); // a returning child's cleared leave time
                     return;
                 }
 
@@ -226,12 +240,12 @@ namespace iucs.meettomanage.application.Services
         }
 
         /// <summary>
-        /// Teacher-departure capture — fired by ClassroomHub on LeaveSession/OnDisconnectedAsync.
+        /// Departure capture — fired by ClassroomHub on LeaveSession/OnDisconnectedAsync.
         /// The hub's own leave/disconnect handling only ever touched in-memory presence state
         /// (Rooms/Scores/_presenceTracker); SessionAttendance.LeftAtUtc was never actually written
         /// anywhere, so a teacher who joined then left after a few minutes of a much longer class
-        /// looked identical to one who taught the whole thing. Only handles the teacher side (the
-        /// side that drives payout accuracy) — parent/child leave capture is a separate concern.
+        /// looked identical to one who taught the whole thing. A parent's departure stamps their
+        /// own children's rows.
         /// Same never-throw contract as the join capture: a disconnect must never fail because
         /// this write did.
         /// </summary>
@@ -249,6 +263,15 @@ namespace iucs.meettomanage.application.Services
                     .ExistsAsync(t => t.Id == session.TeacherProfileId && t.UserId == userId, cancellationToken);
                 if (!isAssignedTeacher)
                 {
+                    var rows = await _unitOfWork.Repository<SessionAttendance>().TrackedQuery()
+                        .Where(a => a.ClassSessionId == sessionId && a.JoinedAtUtc != null && a.Child != null && a.Child.ParentProfile.UserId == userId)
+                        .ToListAsync(cancellationToken);
+                    foreach (var row in rows)
+                    {
+                        row.LeftAtUtc = DateTime.UtcNow;
+                    }
+
+                    await _unitOfWork.SaveChangesAsync(cancellationToken);
                     return;
                 }
 

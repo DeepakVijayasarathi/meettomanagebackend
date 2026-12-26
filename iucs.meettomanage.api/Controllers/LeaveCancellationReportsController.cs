@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using System.Security.Claims;
 using iucs.meettomanage.api.Auth;
 using iucs.meettomanage.application.Dto.Academics;
@@ -25,6 +26,7 @@ namespace iucs.meettomanage.api.Controllers
 
         /// <summary>Months that already have a stored month-end snapshot, newest first.</summary>
         [HttpGet]
+        [Authorize(Roles = OfficeRoles.All)]
         [HasPermission(PermissionModule.LeaveManagement, PermissionAction.View)]
         public async Task<ActionResult<IReadOnlyList<LeaveCancellationReportMonthDto>>> ListGenerated(CancellationToken cancellationToken)
         {
@@ -33,6 +35,7 @@ namespace iucs.meettomanage.api.Controllers
 
         /// <summary>The month's report: the frozen snapshot if generated, else a live preview.</summary>
         [HttpGet("{year:int}/{month:int}")]
+        [Authorize(Roles = OfficeRoles.All)]
         [HasPermission(PermissionModule.LeaveManagement, PermissionAction.View)]
         public async Task<ActionResult<LeaveCancellationReportDto>> Get(int year, int month, CancellationToken cancellationToken)
         {
@@ -41,6 +44,7 @@ namespace iucs.meettomanage.api.Controllers
 
         /// <summary>Recomputes the month and replaces its stored snapshot.</summary>
         [HttpPost("{year:int}/{month:int}/generate")]
+        [Authorize(Roles = OfficeRoles.All)]
         [HasPermission(PermissionModule.LeaveManagement, PermissionAction.Edit)]
         public async Task<ActionResult<LeaveCancellationReportDto>> Generate(int year, int month, CancellationToken cancellationToken)
         {

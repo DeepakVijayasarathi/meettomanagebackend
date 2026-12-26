@@ -132,9 +132,10 @@ namespace iucs.meettomanage.application.Services
 
             try
             {
-                await _emailSender.SendAsync(recipientEmail, subject, body, cancellationToken);
-                notification.Status = NotificationStatus.Sent;
-                notification.SentAtUtc = DateTime.UtcNow;
+                var delivered = await _emailSender.SendAsync(recipientEmail, subject, body, cancellationToken);
+                // "Sent" must mean it left: with email switched off the history used to claim delivery.
+                notification.Status = delivered ? NotificationStatus.Sent : NotificationStatus.Failed;
+                notification.SentAtUtc = delivered ? DateTime.UtcNow : null;
             }
             catch (Exception ex)
             {
