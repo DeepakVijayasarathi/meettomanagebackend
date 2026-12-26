@@ -49,7 +49,7 @@ public sealed class FinanceModuleTests : IDisposable
         Assert.Contains(typeof(IAsyncActionFilter), type.GetInterfaces());
         var actions = type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
             .Where(m => m.GetCustomAttributes<HttpMethodAttribute>().Any()).ToList();
-        Assert.Equal(7, actions.Count);
+        Assert.Equal(8, actions.Count);
         Assert.All(actions, a => Assert.Empty(a.GetCustomAttributes<AllowAnonymousAttribute>()));
     }
 
@@ -140,6 +140,80 @@ public sealed class FinanceModuleTests : IDisposable
         var f = FinanceCalculator.Figures(new FinanceProject { AgreedAmount = 100m }, [Entry(FinanceEntryKind.Income, 150m)]);
         Assert.Equal(0m, f.Outstanding);
         Assert.Equal(150m, f.FullProject.Income);
+    }
+
+    // ------------------------------------------------------------------ forecast
+
+    private static readonly DateOnly Today = new(2026, 12, 26);
+    private static readonly Dictionary<string, decimal> NoLeads = [];
+
+    private static FinanceEntry Due(FinanceProject? project, FinanceEntryKind kind, decimal amount, DateOnly? date, FinanceEntryStatus status = FinanceEntryStatus.Pending) =>
+        new() { ProjectId = project?.Id, Kind = kind, Amount = amount, Date = date, Status = status, Title = "x" };
+
+    [Fact]
+    public void Forecast_PlacesPaymentsByMonth_AndTheYearRollsOver()
+    {
+        var p = new FinanceProject { Name = "P", TaxPercent = 18m, VendorPercent = 30m, OwnerPercent = 60m };
+        var f = FinanceForecaster.Build(Today, 3, [p], [Due(p, FinanceEntryKind.Income, 118m, new(2027, 1, 10)), Due(p, FinanceEntryKind.Expense, 40m, new(2027, 1, 31)),
+            Due(null, FinanceEntryKind.Expense, 5m, new(2027, 2, 1)), Due(p, FinanceEntryKind.Income, 118m, new(2027, 3, 1))], 10m, NoLeads);
+        Assert.Equal(["2026-12", "2027-01", "2027-02"], f.Months.Select(x => x.Month));
+        var jan = f.Months[1];
+        Assert.Equal((128m, 18m, 40m, 18m, 52m), (jan.Income, jan.Tax, jan.Expenses, jan.VendorCommission, jan.Profit));
+        Assert.Equal((10m, 62m, 67m), (f.Months[0].RunningProfit, jan.RunningProfit, f.Months[2].RunningProfit));
+        Assert.Null(f.Items.Single(x => x.Date == new DateOnly(2027, 3, 1)).Month);   // after the forecast ends
+    }
+
+    [Fact]
+    public void Forecast_CommissionFollowsTheWholeProject_NotOneGoodMonth()
+    {
+        // 100 spent already; the first 80 only covers the loss, so commission starts with the second payment.
+        var p = new FinanceProject { Name = "P", VendorPercent = 50m, OwnerPercent = 50m };
+        var f = FinanceForecaster.Build(Today, 2, [p], [Due(p, FinanceEntryKind.Expense, 100m, null, FinanceEntryStatus.Paid),
+            Due(p, FinanceEntryKind.Income, 80m, Today), Due(p, FinanceEntryKind.Income, 80m, new(2027, 1, 1))], 0m, NoLeads);
+        Assert.Equal([0m, 30m], f.Months.Select(x => x.VendorCommission));
+    }
+
+    [Fact]
+    public void Forecast_AllMonthsTogether_MatchTheFullProjectFigures()
+    {
+        var p = new FinanceProject { Name = "P", AgreedAmount = 180_000m, TaxPercent = 18m, VendorPercent = 30m, OwnerPercent = 60m };
+        decimal[] amounts = [7_999m, 7_999m, 7_999m, 156_003m];
+        var entries = amounts.Select((a, i) => Due(p, FinanceEntryKind.Income, a, Today.AddMonths(i))).ToList();
+        var f = FinanceForecaster.Build(Today, 6, [p], entries, 0m, NoLeads);
+        var full = FinanceCalculator.Figures(p, entries).FullProject;
+        Assert.Equal((full.Tax, full.VendorShare, full.ProfitAfterVendor), (f.Months.Sum(x => x.Tax), f.Months.Sum(x => x.VendorCommission), f.Months[^1].RunningProfit));
+        Assert.Empty(f.Gaps);
+    }
+
+    [Fact]
+    public void Forecast_KeepsUndatedMoneyOut_CountsOverdueNow_AndIgnoresArchivedProjects()
+    {
+        var p = new FinanceProject { Name = "P", AgreedAmount = 500m };
+        var old = new FinanceProject { Name = "Old", AgreedAmount = 900m, IsArchived = true };
+        var f = FinanceForecaster.Build(Today, 2, [p, old], [Due(p, FinanceEntryKind.Income, 100m, null), Due(p, FinanceEntryKind.Income, 50m, new(2026, 10, 1)),
+            Due(old, FinanceEntryKind.Income, 900m, Today)], 0m, NoLeads);
+        Assert.Equal(50m, f.Months.Sum(x => x.Income));
+        Assert.True(f.Items.Single(x => x.Amount == 50m).Overdue);
+        Assert.Null(f.Items.Single(x => x.Amount == 100m).Month);
+        Assert.Equal(350m, Assert.Single(f.Gaps).Amount);
+    }
+
+    [Fact]
+    public void Forecast_Leads_KeepPayingAfterTheyClose_ButNeverCountAsProfit()
+    {
+        var f = FinanceForecaster.Build(Today, 3, [], [], 0m, new Dictionary<string, decimal> { ["2026-12"] = 100m, ["2027-02"] = 50m });
+        Assert.Equal([100m, 100m, 150m], f.Months.Select(x => x.LikelyFromLeads));
+        Assert.All(f.Months, x => Assert.Equal(0m, x.Profit));
+    }
+
+    [Fact]
+    public async Task RepeatingEntry_CreatesOnePerMonth_LaterOnesPending()
+    {
+        await With(c => c.CreateEntry(new(null, FinanceEntryKind.Expense, FinanceEntryStatus.Paid, "Software", 10m, new(2026, 11, 30), null, 4), default));
+        var rows = (await OverviewAsync()).CompanyEntries;
+        Assert.Equal([new(2026, 11, 30), new(2026, 12, 30), new(2027, 1, 30), new DateOnly(2027, 2, 28)], rows.Select(x => x.Date!.Value));
+        Assert.Equal([FinanceEntryStatus.Paid, FinanceEntryStatus.Pending, FinanceEntryStatus.Pending, FinanceEntryStatus.Pending], rows.Select(x => x.Status));
+        await Assert.ThrowsAsync<DomainValidationException>(() => With(c => c.CreateEntry(new(null, FinanceEntryKind.Expense, FinanceEntryStatus.Paid, "x", 1m, null, null, 2), default)));
     }
 
     // ------------------------------------------------------------------ endpoints

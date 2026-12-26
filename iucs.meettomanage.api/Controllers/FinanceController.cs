@@ -31,7 +31,9 @@ public sealed record FinanceEntryRequest(
     [Required, MaxLength(200)] string Title,
     [Range(0.01, 9999999999)] decimal Amount,
     DateOnly? Date,
-    [MaxLength(1000)] string? Notes);
+    [MaxLength(1000)] string? Notes,
+    // Only when adding: the same entry again every month, this many times in all.
+    [Range(1, 24)] int RepeatMonths = 1);
 
 public sealed record FinanceEntryDto(Guid Id, Guid? ProjectId, FinanceEntryKind Kind, FinanceEntryStatus Status, string Title, decimal Amount, DateOnly? Date, string? Notes);
 public sealed record FinanceProjectDto(Guid Id, string Name, decimal AgreedAmount, decimal TaxPercent, string? VendorName, decimal VendorPercent,
@@ -91,6 +93,20 @@ public sealed class FinanceController(MasterDbContext master, CrmAccess access, 
             rows, company.Select(ToDto).ToList());
     }
 
+    /// <summary>Expected money in and out for the coming months.</summary>
+    [HttpGet("forecast")]
+    public async Task<ActionResult<FinanceForecast>> Forecast([FromServices] CrmService crm, [FromQuery, Range(1, 24)] int months = 6, CancellationToken ct = default)
+    {
+        var projects = await master.FinanceProjects.AsNoTracking().OrderBy(x => x.CreatedAtUtc).ToListAsync(ct);
+        var entries = await master.FinanceEntries.AsNoTracking().ToListAsync(ct);
+        var subscriptions = (await crm.CustomersAsync(null, null, ct))
+            .Where(x => x.Health is not (CustomerHealth.Trial or CustomerHealth.Churned)).Sum(x => x.MonthlyValue);
+        var leads = (await crm.ReportAsync(30, ct)).ByMonth.ToDictionary(x => x.Month, x => x.Weighted);
+        // The business runs on Indian time; UTC would still be in the previous month until 05:30 on the 1st.
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddMinutes(330));
+        return FinanceForecaster.Build(today, months, projects, entries, subscriptions, leads);
+    }
+
     [HttpPost("projects")]
     public async Task<IActionResult> CreateProject(FinanceProjectRequest request, CancellationToken ct)
     {
@@ -124,9 +140,17 @@ public sealed class FinanceController(MasterDbContext master, CrmAccess access, 
     [HttpPost("entries")]
     public async Task<IActionResult> CreateEntry(FinanceEntryRequest request, CancellationToken ct)
     {
+        if (request is { RepeatMonths: > 1, Date: null }) throw new DomainValidationException("Set the first date of a repeating entry.");
         var entry = new FinanceEntry();
         await ApplyAsync(entry, request, ct);
         master.FinanceEntries.Add(entry);
+        for (var i = 1; i < request.RepeatMonths; i++)
+        {
+            // Later months have not happened yet, so they are pending whatever the first one is.
+            var next = new FinanceEntry { CreatedAtUtc = entry.CreatedAtUtc.AddMilliseconds(i) };
+            await ApplyAsync(next, request with { Date = request.Date!.Value.AddMonths(i), Status = FinanceEntryStatus.Pending }, ct);
+            master.FinanceEntries.Add(next);
+        }
         await master.SaveChangesAsync(ct);
         return StatusCode(StatusCodes.Status201Created, new { entry.Id });
     }
