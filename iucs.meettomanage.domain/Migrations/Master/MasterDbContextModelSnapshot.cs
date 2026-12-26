@@ -74,6 +74,136 @@ namespace iucs.meettomanage.domain.Migrations.Master
                     b.ToTable("ai_token_usage", (string)null);
                 });
 
+            modelBuilder.Entity("iucs.meettomanage.domain.Entities.Saas.FinanceEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("amount");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<DateOnly?>("Date")
+                        .HasColumnType("date")
+                        .HasColumnName("date");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("notes");
+
+                    b.Property<Guid?>("ProjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("project_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("title");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.HasKey("Id")
+                        .HasName("pk_finance_entry");
+
+                    b.HasIndex("ProjectId")
+                        .HasDatabaseName("ix_finance_entry_project_id");
+
+                    b.ToTable("finance_entry", (string)null);
+                });
+
+            modelBuilder.Entity("iucs.meettomanage.domain.Entities.Saas.FinanceProject", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("AgreedAmount")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("agreed_amount");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<bool>("IsArchived")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_archived");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("notes");
+
+                    b.Property<string>("OwnerName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("owner_name");
+
+                    b.Property<decimal>("OwnerPercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)")
+                        .HasColumnName("owner_percent");
+
+                    b.Property<decimal>("TaxPercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)")
+                        .HasColumnName("tax_percent");
+
+                    b.Property<bool>("TermsConfirmed")
+                        .HasColumnType("boolean")
+                        .HasColumnName("terms_confirmed");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.Property<string>("VendorName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("vendor_name");
+
+                    b.Property<decimal>("VendorPercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)")
+                        .HasColumnName("vendor_percent");
+
+                    b.HasKey("Id")
+                        .HasName("pk_finance_project");
+
+                    b.ToTable("finance_project", (string)null);
+                });
+
             modelBuilder.Entity("iucs.meettomanage.domain.Entities.Saas.ItTicket", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1415,6 +1545,17 @@ namespace iucs.meettomanage.domain.Migrations.Master
                     b.ToTable("tenant_login_identifiers", (string)null);
                 });
 
+            modelBuilder.Entity("iucs.meettomanage.domain.Entities.Saas.FinanceEntry", b =>
+                {
+                    b.HasOne("iucs.meettomanage.domain.Entities.Saas.FinanceProject", "Project")
+                        .WithMany("Entries")
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_finance_entry_finance_project_project_id");
+
+                    b.Navigation("Project");
+                });
+
             modelBuilder.Entity("iucs.meettomanage.domain.Entities.Saas.PlanEntitlement", b =>
                 {
                     b.HasOne("iucs.meettomanage.domain.Entities.Saas.Plan", "Plan")
@@ -1549,6 +1690,11 @@ namespace iucs.meettomanage.domain.Migrations.Master
                         .IsRequired();
 
                     b.Navigation("Account");
+                });
+
+            modelBuilder.Entity("iucs.meettomanage.domain.Entities.Saas.FinanceProject", b =>
+                {
+                    b.Navigation("Entries");
                 });
 
             modelBuilder.Entity("iucs.meettomanage.domain.Entities.Saas.Plan", b =>

@@ -33,6 +33,8 @@ public sealed class MasterDbContext(DbContextOptions<MasterDbContext> options) :
     public DbSet<PlatformBackupRun> PlatformBackupRuns => Set<PlatformBackupRun>();
     public DbSet<LearningGame> LearningGames => Set<LearningGame>();
     public DbSet<ItTicket> ItTickets => Set<ItTicket>();
+    public DbSet<FinanceProject> FinanceProjects => Set<FinanceProject>();
+    public DbSet<FinanceEntry> FinanceEntries => Set<FinanceEntry>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

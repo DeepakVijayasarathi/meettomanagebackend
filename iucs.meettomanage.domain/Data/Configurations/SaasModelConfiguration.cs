@@ -181,6 +181,28 @@ public static class SaasModelConfiguration
             e.HasIndex(x => new { x.TenantId, x.CreatedAtUtc });
         });
 
+        modelBuilder.Entity<FinanceProject>(e =>
+        {
+            e.ToTable("finance_project");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.AgreedAmount).HasPrecision(14, 2);
+            e.Property(x => x.TaxPercent).HasPrecision(5, 2);
+            e.Property(x => x.VendorPercent).HasPrecision(5, 2);
+            e.Property(x => x.OwnerPercent).HasPrecision(5, 2);
+        });
+
+        modelBuilder.Entity<FinanceEntry>(e =>
+        {
+            e.ToTable("finance_entry");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Kind).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(16);
+            e.Property(x => x.Amount).HasPrecision(14, 2);
+            e.HasIndex(x => x.ProjectId);
+            // Payment records are never removed by deleting something else.
+            e.HasOne(x => x.Project).WithMany(x => x.Entries).HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Restrict);
+        });
+
         modelBuilder.Entity<LearningGame>(e =>
         {
             e.ToTable("learning_game");
