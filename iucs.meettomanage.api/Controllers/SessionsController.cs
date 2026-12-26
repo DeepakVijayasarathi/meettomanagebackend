@@ -91,6 +91,25 @@ namespace iucs.meettomanage.api.Controllers
         /// forwarded/leaked room name alone is never enough to join once the Jitsi deployment
         /// enforces token verification.
         /// </summary>
+        /// <summary>
+        /// The join screen's "already in class" list: the first three people and how many there are.
+        /// Same access rule as joining, so only someone who could walk in can see who is there.
+        /// </summary>
+        [HttpGet("{id:guid}/in-class")]
+        [Authorize]
+        public async Task<ActionResult<InClassDto>> GetInClass(Guid id, CancellationToken cancellationToken)
+        {
+            var userId = Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+            var sessionId = await _sessionService.ResolveCurrentSessionIdAsync(id, cancellationToken);
+            if (!await _sessionService.IsSessionParticipantAsync(sessionId, userId, cancellationToken))
+            {
+                return Forbid();
+            }
+
+            var people = ClassroomHub.PeopleIn(sessionId, userId);
+            return Ok(new InClassDto(people.Count, people.Take(3).Select(p => new InClassPersonDto(p.Name, p.Role)).ToList()));
+        }
+
         [HttpGet("{id:guid}/jitsi-join")]
         [Authorize]
         public async Task<ActionResult<JitsiJoinDto>> GetJitsiJoin(Guid id, CancellationToken cancellationToken)

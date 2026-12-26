@@ -72,7 +72,26 @@ namespace iucs.meettomanage.api.Hubs
             _eventLog = eventLog;
         }
 
-        public record ParticipantState(string Name, string Role, bool HandRaised);
+        public record ParticipantState(string Name, string Role, bool HandRaised, Guid UserId = default, DateTime JoinedAtUtc = default, bool IsStaff = false);
+
+        /// <summary>
+        /// Who is in a class right now, for the join screen: one entry per person (two tabs count
+        /// once), the teacher first, then in the order they arrived. <paramref name="exceptUserId"/>
+        /// is the person asking, who isn't "already there" to themselves.
+        /// </summary>
+        public static IReadOnlyList<(string Name, string Role)> PeopleIn(Guid sessionId, Guid exceptUserId) =>
+            Rooms.TryGetValue(StateKey(sessionId.ToString()), out var room)
+                ? room.Values
+                    .Where(p => p.Role != "observer" && p.UserId != exceptUserId)
+                    .GroupBy(p => p.UserId)
+                    .Select(g => g.OrderBy(p => p.JoinedAtUtc).First())
+                    // An admin also has the "teacher" controls; only the real teacher goes first.
+                    .OrderByDescending(p => p.Role == "teacher" && !p.IsStaff)
+                    .ThenBy(p => p.JoinedAtUtc)
+                    // Office staff sitting in are "student" to the room, but not to a person reading the list.
+                    .Select(p => (p.Name, p.IsStaff ? "staff" : p.Role))
+                    .ToList()
+                : [];
 
         private static string StateKey(string sessionId) => iucs.meettomanage.application.Common.TenantExecution.Current is { } tenant ? $"{tenant.Id:N}:{sessionId}" : sessionId;
         private static string Group(string sessionId) => $"classroom-{StateKey(sessionId)}";
@@ -220,7 +239,8 @@ namespace iucs.meettomanage.api.Hubs
             // DB round-trip on every personal-room join.
             var isNewRoom = !Rooms.ContainsKey(StateKey(sessionId));
             var room = Rooms.GetOrAdd(StateKey(sessionId), _ => new ConcurrentDictionary<string, ParticipantState>());
-            room[Context.ConnectionId] = new ParticipantState(name, role, HandRaised: false);
+            room[Context.ConnectionId] = new ParticipantState(name, role, HandRaised: false, userId, DateTime.UtcNow,
+                IsStaff: !isPersonalRoomOwner && Context.User is { } u && (u.IsInRole(nameof(UserRole.Admin)) || u.IsInRole(nameof(UserRole.SubAdmin)) || u.IsInRole(nameof(UserRole.AdmissionTeam))));
             Context.Items["sessionId"] = sessionId;
 
             if (isNewRoom && !isPersonalRoomOwner)
