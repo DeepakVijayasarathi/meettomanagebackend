@@ -28,6 +28,9 @@ namespace iucs.meettomanage.application.Dto.Sessions
         /// Docs/LONG_DURATION_SESSIONS.md); it's advisory only.</summary>
         public DateTime ScheduledEndAtUtc { get; set; }
 
+        /// <summary>The session's scheduled start, used to display elapsed class time.</summary>
+        public DateTime ScheduledStartAtUtc { get; set; }
+
         /// <summary>The caller's name as signed into the Jitsi token (what Jitsi shows for them,
         /// including on the lobby's knock).</summary>
         public string DisplayName { get; set; } = string.Empty;

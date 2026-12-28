@@ -4080,6 +4080,49 @@ namespace iucs.meettomanage.tests
         }
 
         [Fact]
+        public async Task Menu_ResourceApi_RemainsAvailableForTeacherClassesWhenResourcesMenuIsDisabled()
+        {
+            var teacher = await _db.SeedUserAsync($"feature-classes-{Guid.NewGuid():N}@test.com", "x", UserRole.Teacher);
+            _db.Context.MenuItems.AddRange(
+                new domain.Entities.Navigation.MenuItem
+                {
+                    Portal = "teacher", Label = "Resources", Path = "/teacher/resources", Icon = "FolderOpen",
+                    IsActive = false,
+                },
+                new domain.Entities.Navigation.MenuItem
+                {
+                    Portal = "teacher", Label = "My Classes", Path = "/teacher/classes", Icon = "CalendarClock",
+                    IsActive = true,
+                });
+            await _db.Context.SaveChangesAsync();
+
+            var context = new Microsoft.AspNetCore.Http.DefaultHttpContext
+            {
+                User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+                [
+                    new(System.Security.Claims.ClaimTypes.NameIdentifier, teacher.Id.ToString()),
+                    new(System.Security.Claims.ClaimTypes.Role, nameof(UserRole.Teacher)),
+                ], "test")),
+            };
+            Microsoft.AspNetCore.Http.EndpointHttpContextExtensions.SetEndpoint(context, new Microsoft.AspNetCore.Http.Endpoint(
+                _ => Task.CompletedTask,
+                new Microsoft.AspNetCore.Http.EndpointMetadataCollection(
+                    new iucs.meettomanage.api.Auth.AcademyFeaturePathAttribute("resources", "classes")),
+                "teacher-resource-api"));
+            context.RequestServices = MenuServices();
+            var called = false;
+            var middleware = new iucs.meettomanage.api.Auth.AcademyFeatureAccessMiddleware(_ =>
+            {
+                called = true;
+                return Task.CompletedTask;
+            });
+
+            await middleware.InvokeAsync(context);
+
+            Assert.True(called);
+        }
+
+        [Fact]
         public async Task Menu_FeatureGate_NeverBuildsTheMenuServiceForATenantlessRequest()
         {
             // Stands in for health probes and the platform console, where building the menu

@@ -68,7 +68,7 @@ namespace iucs.meettomanage.api.Controllers
         /// <summary>Teacher portal: resources tied to the signed-in teacher's own batches/courses.</summary>
         [HttpGet("mine")]
         [Authorize(Roles = nameof(UserRole.Teacher))]
-        [AcademyFeaturePath("resources")]
+        [AcademyFeaturePath("resources", "classes")]
         public async Task<ActionResult<IReadOnlyList<ResourceDto>>> Mine(
             [FromQuery] ResourceType? type,
             CancellationToken cancellationToken)
@@ -80,7 +80,7 @@ namespace iucs.meettomanage.api.Controllers
         /// <summary>Teacher portal: folders shared with this teacher, including empty folders and their ancestors.</summary>
         [HttpGet("mine/folders")]
         [Authorize(Roles = nameof(UserRole.Teacher))]
-        [AcademyFeaturePath("resources")]
+        [AcademyFeaturePath("resources", "classes")]
         public async Task<ActionResult<IReadOnlyList<TeacherResourceFolderDto>>> MineFolders(CancellationToken cancellationToken)
         {
             var userId = Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
@@ -116,7 +116,7 @@ namespace iucs.meettomanage.api.Controllers
         /// <summary>Teacher portal: download a resource the teacher owns (403 otherwise).</summary>
         [HttpGet("{id:guid}/mine/download")]
         [Authorize(Roles = nameof(UserRole.Teacher))]
-        [AcademyFeaturePath("resources")]
+        [AcademyFeaturePath("resources", "classes")]
         public async Task<IActionResult> DownloadMine(Guid id, CancellationToken cancellationToken, [FromQuery] bool asPdf = false)
         {
             var userId = Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);

@@ -2611,6 +2611,7 @@ namespace iucs.meettomanage.application.Services
                 Room = session.MeetingRoomId,
                 Domain = domain,
                 Token = token,
+                ScheduledStartAtUtc = session.ScheduledStartAtUtc,
                 ScheduledEndAtUtc = session.ScheduledEndAtUtc,
                 IsDemo = session.Type == SessionType.Demo,
                 DisplayName = $"{user.FirstName} {user.LastName}".Trim(),
