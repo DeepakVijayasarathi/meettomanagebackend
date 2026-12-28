@@ -8132,6 +8132,10 @@ namespace iucs.meettomanage.domain.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("deleted_at_utc");
 
+                    b.Property<DateTime?>("FirstStudentJoinedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("first_student_joined_at_utc");
+
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean")
                         .HasColumnName("is_deleted");

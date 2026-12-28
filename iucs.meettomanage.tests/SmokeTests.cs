@@ -299,6 +299,44 @@ namespace iucs.meettomanage.tests
         }
 
         [Fact]
+        public async Task ClassTimer_StartsAtTheFirstStudentJoin_AndNeverRestarts()
+        {
+            var (_, _, session) = await SeedBatchWithSessionAsync(totalSessions: 1);
+            session.ScheduledStartAtUtc = DateTime.UtcNow.AddMinutes(-10);
+            session.ScheduledEndAtUtc = DateTime.UtcNow.AddMinutes(50);
+            await _db.Context.SaveChangesAsync();
+            var service = CreateSessionService();
+
+            Assert.Null(await service.GetClassTimerSecondsAsync(session.Id));
+
+            await service.MarkStudentInClassAsync(session.Id);
+            var first = session.FirstStudentJoinedAtUtc;
+            // Counted from the join, not from the scheduled start ten minutes ago.
+            Assert.InRange((await service.GetClassTimerSecondsAsync(session.Id))!.Value, 0, 30);
+
+            await service.MarkStudentInClassAsync(session.Id);
+            Assert.Equal(first, session.FirstStudentJoinedAtUtc);
+        }
+
+        [Fact]
+        public async Task ClassTimer_AnEarlyStudentStartsItAtTheScheduledTime_AndAVeryEarlyOneNotAtAll()
+        {
+            var (_, _, session) = await SeedBatchWithSessionAsync(totalSessions: 1);
+            var service = CreateSessionService();
+
+            // The seeded class is a day away: trying the link now must not count.
+            await service.MarkStudentInClassAsync(session.Id);
+            Assert.Null(session.FirstStudentJoinedAtUtc);
+
+            session.ScheduledStartAtUtc = DateTime.UtcNow.AddMinutes(5);
+            session.ScheduledEndAtUtc = DateTime.UtcNow.AddMinutes(50);
+            await _db.Context.SaveChangesAsync();
+
+            await service.MarkStudentInClassAsync(session.Id);
+            Assert.InRange((await service.GetClassTimerSecondsAsync(session.Id))!.Value, -300, -270);
+        }
+
+        [Fact]
         public async Task GuestLink_Generic_RoundTripsToAGuestJoin_WithPrejoinShown()
         {
             var (session, _) = await SeedGuestLinkFixtureAsync();

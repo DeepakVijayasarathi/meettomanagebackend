@@ -230,6 +230,14 @@ namespace iucs.meettomanage.application.Services
         /// </summary>
         Task<Guid> ResolveCurrentSessionIdAsync(Guid sessionId, CancellationToken cancellationToken = default);
 
+        /// <summary>Records that a student is now inside the call. Only the first one counts, so a
+        /// student who drops and rejoins, or a second student, never restarts the class timer.</summary>
+        Task MarkStudentInClassAsync(Guid sessionId, CancellationToken cancellationToken = default);
+
+        /// <summary>Seconds the class timer has run: from the first student's join, never earlier than
+        /// the scheduled start (negative until then). Null while no student has joined.</summary>
+        Task<int?> GetClassTimerSecondsAsync(Guid sessionId, CancellationToken cancellationToken = default);
+
         /// <summary>
         /// The room + (when configured) a signed, room-scoped join token for the caller.
         /// Authorized the same way as the ClassroomHub: Admin, the assigned teacher, or a

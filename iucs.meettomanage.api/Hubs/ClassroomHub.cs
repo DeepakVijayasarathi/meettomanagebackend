@@ -242,6 +242,8 @@ namespace iucs.meettomanage.api.Hubs
             room[Context.ConnectionId] = new ParticipantState(name, role, HandRaised: false, userId, DateTime.UtcNow,
                 IsStaff: !isPersonalRoomOwner && Context.User is { } u && (u.IsInRole(nameof(UserRole.Admin)) || u.IsInRole(nameof(UserRole.SubAdmin)) || u.IsInRole(nameof(UserRole.AdmissionTeam))));
             Context.Items["sessionId"] = sessionId;
+            // Who starts the class timer: a student or their family, not staff sitting in.
+            Context.Items["isStudent"] = !isPersonalRoomOwner && (isGuest || Context.User?.IsInRole(nameof(UserRole.Parent)) == true);
 
             if (isNewRoom && !isPersonalRoomOwner)
             {
@@ -260,6 +262,10 @@ namespace iucs.meettomanage.api.Hubs
             _presenceTracker.UserJoined(sessionId, Context.ConnectionId, userId, name, role);
             await BroadcastRosterAsync(sessionId);
             await SendLeaderboardAsync(sessionId);
+            if (!isPersonalRoomOwner && await _sessionService.GetClassTimerSecondsAsync(sessionGuid, Context.ConnectionAborted) is int timerSeconds)
+            {
+                await Clients.Caller.SendAsync("ClassTimer", timerSeconds);
+            }
 
             // Catch this connection up on whatever's already been drawn — see BoardHistory's
             // own doc comment. Sent one op at a time through the same "Board" event a live op
@@ -314,6 +320,24 @@ namespace iucs.meettomanage.api.Hubs
             if (!isRecordingObserver && !isGuest && !isPersonalRoomOwner)
             {
                 await _academicOpsService.CaptureJoinAttendanceAsync(sessionGuid, userId, Context.ConnectionAborted);
+            }
+        }
+
+        /// <summary>
+        /// A student's own page calls this once they are inside the call (past the join screen and
+        /// the waiting room), which is what starts the class timer for everyone in the room.
+        /// </summary>
+        public async Task StudentEntered(string sessionId)
+        {
+            if (!IsJoined(sessionId) || Context.Items["isStudent"] is not true || !Guid.TryParse(sessionId, out var sessionGuid))
+            {
+                return;
+            }
+
+            await _sessionService.MarkStudentInClassAsync(sessionGuid, Context.ConnectionAborted);
+            if (await _sessionService.GetClassTimerSecondsAsync(sessionGuid, Context.ConnectionAborted) is int timerSeconds)
+            {
+                await Clients.Group(Group(sessionId)).SendAsync("ClassTimer", timerSeconds);
             }
         }
 

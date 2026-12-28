@@ -41,6 +41,10 @@ namespace iucs.meettomanage.domain.Entities.Sessions
 
         public DateTime? ActualStartAtUtc { get; set; }
 
+        /// <summary>When a student was first inside this class's call; the on-screen class timer counts from
+        /// here (or from the scheduled start, if the student was early).</summary>
+        public DateTime? FirstStudentJoinedAtUtc { get; set; }
+
         public DateTime? ActualEndAtUtc { get; set; }
 
         /// <summary>Video conference room identifier (no manual meeting links; one-click join).</summary>

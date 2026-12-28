@@ -2008,6 +2008,41 @@ namespace iucs.meettomanage.application.Services
             return await ListAsync(DateTime.MinValue, DateTime.MaxValue, null, batch.Id, cancellationToken);
         }
 
+        // A join longer before the class than this (someone trying the link days ahead, or a
+        // join from before the class was moved) doesn't count towards the class timer.
+        private static readonly TimeSpan ClassTimerEarlyJoin = TimeSpan.FromMinutes(15);
+
+        public async Task MarkStudentInClassAsync(Guid sessionId, CancellationToken cancellationToken = default)
+        {
+            var session = await _unitOfWork.Repository<ClassSession>().GetByIdAsync(sessionId, cancellationToken);
+            if (session is null)
+            {
+                return;
+            }
+
+            var now = DateTime.UtcNow;
+            var earliest = session.ScheduledStartAtUtc - ClassTimerEarlyJoin;
+            if (now < earliest || session.FirstStudentJoinedAtUtc >= earliest)
+            {
+                return;
+            }
+
+            session.FirstStudentJoinedAtUtc = now;
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+
+        public async Task<int?> GetClassTimerSecondsAsync(Guid sessionId, CancellationToken cancellationToken = default)
+        {
+            var session = await _unitOfWork.Repository<ClassSession>().GetByIdAsync(sessionId, cancellationToken);
+            if (session?.FirstStudentJoinedAtUtc is not DateTime joined || joined < session.ScheduledStartAtUtc - ClassTimerEarlyJoin)
+            {
+                return null;
+            }
+
+            var start = joined > session.ScheduledStartAtUtc ? joined : session.ScheduledStartAtUtc;
+            return (int)Math.Floor((DateTime.UtcNow - start).TotalSeconds);
+        }
+
         private async Task MoveBatchToDormantIfCourseCompletedAsync(ClassSession current, CancellationToken cancellationToken)
         {
             var batch = await _unitOfWork.Repository<Batch>().GetByIdAsync(current.BatchId!.Value, cancellationToken);
