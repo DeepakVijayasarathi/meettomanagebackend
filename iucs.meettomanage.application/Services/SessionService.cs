@@ -2826,6 +2826,7 @@ namespace iucs.meettomanage.application.Services
 
             return new GuestJoinDto
             {
+                ScheduledStartAtUtc = session.ScheduledStartAtUtc,
                 SessionId = session.Id,
                 ChildId = childId,
                 Room = session.MeetingRoomId,

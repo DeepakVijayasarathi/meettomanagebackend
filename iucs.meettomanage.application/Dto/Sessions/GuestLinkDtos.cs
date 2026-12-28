@@ -57,6 +57,9 @@ namespace iucs.meettomanage.application.Dto.Sessions
     /// mark attendance (see SessionsController.GuestJoin).</summary>
     public class GuestJoinDto
     {
+        /// <summary>The session's scheduled start, used to display elapsed class time.</summary>
+        public DateTime ScheduledStartAtUtc { get; set; }
+
         public Guid SessionId { get; set; }
 
         /// <summary>Set only for a student-bound link whose enrollment was still valid at open

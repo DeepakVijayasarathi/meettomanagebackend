@@ -307,6 +307,7 @@ namespace iucs.meettomanage.tests
             var link = await service.CreateGuestLinkAsync(session.Id, childId: null);
             var join = await service.GetGuestJoinAsync(link.Token);
 
+            Assert.Equal(session.ScheduledStartAtUtc, join.ScheduledStartAtUtc);
             Assert.Equal("guest-link-room", join.Room);
             Assert.Equal("Guest", join.DisplayName);
             Assert.False(join.SkipPrejoin);
