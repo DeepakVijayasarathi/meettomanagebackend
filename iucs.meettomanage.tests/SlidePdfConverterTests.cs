@@ -11,8 +11,10 @@ namespace iucs.meettomanage.tests
         [InlineData("abc.pptx", true)]
         [InlineData("abc.PPT", true)]
         [InlineData("abc.pdf", false)]
-        [InlineData("abc.docx", false)]
-        public void Converts_presentations_only(string key, bool expected) =>
+        [InlineData("abc.docx", true)]
+        [InlineData("abc.XLSX", true)]
+        [InlineData("abc.zip", false)]
+        public void Converts_office_files_only(string key, bool expected) =>
             Assert.Equal(expected, SlidePdfConverter.CanConvert(key));
 
         [Fact]

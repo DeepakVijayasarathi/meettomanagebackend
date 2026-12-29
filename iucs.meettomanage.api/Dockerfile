@@ -13,9 +13,9 @@ RUN apt-get update \
     && echo "deb [signed-by=/usr/share/keyrings/pgdg.gpg] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" > /etc/apt/sources.list.d/pgdg.list \
     && apt-get update \
     && apt-get install -y --no-install-recommends postgresql-client-${PG_CLIENT_VERSION} \
-    # LibreOffice turns PowerPoint resources into PDF so they look as uploaded (SlidePdfConverter).
+    # LibreOffice turns PowerPoint, Word and Excel resources into PDF so they look as uploaded (SlidePdfConverter).
     # Carlito and Liberation stand in for Calibri and Arial at the same letter widths.
-       libreoffice-impress-nogui fontconfig fonts-crosextra-carlito fonts-liberation \
+       libreoffice-impress-nogui libreoffice-writer-nogui libreoffice-calc-nogui fontconfig fonts-crosextra-carlito fonts-liberation \
     && rm -rf /var/lib/apt/lists/*
 USER $APP_UID
 WORKDIR /app

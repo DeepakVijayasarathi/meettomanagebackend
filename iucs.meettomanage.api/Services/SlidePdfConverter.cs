@@ -6,13 +6,14 @@ using System.Text;
 namespace iucs.meettomanage.api.Services
 {
     /// <summary>
-    /// Turns a PowerPoint into a PDF with LibreOffice, so the in-class viewer can show slides the way
-    /// they were made (the browser cannot draw a .pptx faithfully). The stored file is never changed.
+    /// Turns a PowerPoint (or Word / Excel file) into a PDF with LibreOffice, so the platform's viewer
+    /// can show it the way it was made (a browser cannot draw these itself). The stored file is never changed.
     /// Results are kept in the temp folder; a replaced resource gets a new key, so it converts again.
     /// </summary>
     public class SlidePdfConverter
     {
-        private static readonly string[] Extensions = [".ppt", ".pptx", ".pps", ".ppsx", ".odp"];
+        // Word and Excel files too: staff open them to look, which a browser can only do with a PDF.
+        private static readonly string[] Extensions = [".ppt", ".pptx", ".pps", ".ppsx", ".odp", ".doc", ".docx", ".xls", ".xlsx"];
         private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(2);
 
         // One conversion at a time: LibreOffice is heavy and the server also runs live classes.

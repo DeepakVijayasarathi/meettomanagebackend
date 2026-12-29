@@ -376,9 +376,7 @@ namespace iucs.meettomanage.api.Hubs
 
             // The teacher always has access; anyone else needs an explicit grant recorded by
             // SetBoardAccess below — this is the actual enforcement, not just a UI hint.
-            var hasAccess = IsTeacherInRoom(sessionId)
-                || (BoardAccessGrants.TryGetValue(StateKey(sessionId), out var grants) && grants.ContainsKey(Context.ConnectionId));
-            if (!hasAccess)
+            if (!HasPen(sessionId))
             {
                 return;
             }
@@ -395,13 +393,14 @@ namespace iucs.meettomanage.api.Hubs
         // ---- live annotation overlay (marking on top of the screen share) ----
 
         /// <summary>Relays one annotation stroke/clear op drawn over the video stage, live only —
-        /// teacher-only (unlike the whiteboard, no student-grant path) and deliberately not kept
+        /// the teacher, or a student the teacher has given the pen (same grant as the board, so they
+        /// can write on a presentation being screen-shared), and deliberately not kept
         /// in any history: it's meant for pointing things out while a child reads on a shared
         /// screen, not a durable record, so a student joining mid-class simply sees nothing until
         /// the teacher draws again.</summary>
         public async Task SendAnnotation(string sessionId, string opJson)
         {
-            if (!IsTeacherInRoom(sessionId))
+            if (!HasPen(sessionId))
             {
                 return;
             }
@@ -667,6 +666,12 @@ namespace iucs.meettomanage.api.Hubs
         }
 
         // ---- helpers ----
+
+        /// <summary>The teacher, or a connection the teacher has granted the pen (SetBoardAccess).</summary>
+        private bool HasPen(string sessionId) =>
+            IsJoined(sessionId)
+            && (IsTeacherInRoom(sessionId)
+                || (BoardAccessGrants.TryGetValue(StateKey(sessionId), out var grants) && grants.ContainsKey(Context.ConnectionId)));
 
         private async Task RemoveFromSessionAsync(string sessionId, bool wasExplicit)
         {
