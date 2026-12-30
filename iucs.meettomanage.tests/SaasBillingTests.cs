@@ -100,7 +100,7 @@ public sealed class SaasNamingTests
         Assert.Contains("it_ticket", checkedTables);
         Assert.Contains("finance_project", checkedTables);
         Assert.Contains("finance_entry", checkedTables);
-        Assert.Equal(22, checkedTables.Count);
+        Assert.Equal(24, checkedTables.Count);
     }
 
     [Fact]

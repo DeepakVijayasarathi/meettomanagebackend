@@ -181,6 +181,28 @@ public static class SaasModelConfiguration
             e.HasIndex(x => new { x.TenantId, x.CreatedAtUtc });
         });
 
+        modelBuilder.Entity<AgentJob>(e =>
+        {
+            e.ToTable("agent_job");
+            e.HasKey(x => x.Id);
+            // Also the concurrency check: two requests can never move the same job out of one state.
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(24).IsConcurrencyToken();
+            e.HasOne<ItTicket>().WithMany().HasForeignKey(x => x.TicketId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => new { x.TicketId, x.CreatedAtUtc });
+            // At most one attempt in flight per ticket, even if two approvals arrive together.
+            e.HasIndex(x => x.TicketId, "ux_agent_job_open_ticket").IsUnique()
+                .HasFilter("status NOT IN ('Deployed', 'Failed', 'Cancelled')");
+            e.HasIndex(x => x.Status);
+        });
+
+        modelBuilder.Entity<AgentJobEvent>(e =>
+        {
+            e.ToTable("agent_job_event");
+            e.HasKey(x => x.Id);
+            e.HasOne<AgentJob>().WithMany().HasForeignKey(x => x.JobId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => new { x.JobId, x.Id });
+        });
+
         modelBuilder.Entity<FinanceProject>(e =>
         {
             e.ToTable("finance_project");

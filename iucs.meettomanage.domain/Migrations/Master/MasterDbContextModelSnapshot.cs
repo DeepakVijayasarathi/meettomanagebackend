@@ -22,6 +22,123 @@ namespace iucs.meettomanage.domain.Migrations.Master
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("iucs.meettomanage.domain.Entities.Saas.AgentJob", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("ApprovedBy")
+                        .IsRequired()
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)")
+                        .HasColumnName("approved_by");
+
+                    b.Property<bool>("CancelRequested")
+                        .HasColumnType("boolean")
+                        .HasColumnName("cancel_requested");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<string>("Diff")
+                        .HasColumnType("text")
+                        .HasColumnName("diff");
+
+                    b.Property<string>("Error")
+                        .HasColumnType("text")
+                        .HasColumnName("error");
+
+                    b.Property<string>("Instructions")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)")
+                        .HasColumnName("instructions");
+
+                    b.Property<string>("ReleaseApprovedBy")
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)")
+                        .HasColumnName("release_approved_by");
+
+                    b.Property<string>("ResultJson")
+                        .HasColumnType("text")
+                        .HasColumnName("result_json");
+
+                    b.Property<string>("Status")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("status");
+
+                    b.Property<string>("Summary")
+                        .HasColumnType("text")
+                        .HasColumnName("summary");
+
+                    b.Property<Guid>("TicketId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("ticket_id");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.HasKey("Id")
+                        .HasName("pk_agent_job");
+
+                    b.HasIndex("Status")
+                        .HasDatabaseName("ix_agent_job_status");
+
+                    b.HasIndex("TicketId", "CreatedAtUtc")
+                        .HasDatabaseName("ix_agent_job_ticket_id_created_at_utc");
+
+                    b.HasIndex(new[] { "TicketId" }, "ux_agent_job_open_ticket")
+                        .IsUnique()
+                        .HasDatabaseName("ux_agent_job_ticket_id")
+                        .HasFilter("status NOT IN ('Deployed', 'Failed', 'Cancelled')");
+
+                    b.ToTable("agent_job", (string)null);
+                });
+
+            modelBuilder.Entity("iucs.meettomanage.domain.Entities.Saas.AgentJobEvent", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("AtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("at_utc");
+
+                    b.Property<Guid>("JobId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("job_id");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("message");
+
+                    b.HasKey("Id")
+                        .HasName("pk_agent_job_event");
+
+                    b.HasIndex("JobId", "Id")
+                        .HasDatabaseName("ix_agent_job_event_job_id_id");
+
+                    b.ToTable("agent_job_event", (string)null);
+                });
+
             modelBuilder.Entity("iucs.meettomanage.domain.Entities.Saas.AiTokenUsage", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1543,6 +1660,26 @@ namespace iucs.meettomanage.domain.Migrations.Master
                     b.HasIndex("UserId", "TenantId");
 
                     b.ToTable("tenant_login_identifiers", (string)null);
+                });
+
+            modelBuilder.Entity("iucs.meettomanage.domain.Entities.Saas.AgentJob", b =>
+                {
+                    b.HasOne("iucs.meettomanage.domain.Entities.Saas.ItTicket", null)
+                        .WithMany()
+                        .HasForeignKey("TicketId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_agent_job_it_ticket_ticket_id");
+                });
+
+            modelBuilder.Entity("iucs.meettomanage.domain.Entities.Saas.AgentJobEvent", b =>
+                {
+                    b.HasOne("iucs.meettomanage.domain.Entities.Saas.AgentJob", null)
+                        .WithMany()
+                        .HasForeignKey("JobId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_agent_job_event_agent_job_job_id");
                 });
 
             modelBuilder.Entity("iucs.meettomanage.domain.Entities.Saas.FinanceEntry", b =>
