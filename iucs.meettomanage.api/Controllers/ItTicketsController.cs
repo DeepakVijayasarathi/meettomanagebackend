@@ -32,6 +32,9 @@ public sealed class UpdateItTicketRequest
 public sealed class PlatformCreateItTicketRequest : CreateItTicketRequest
 {
     public Guid? TenantId { get; set; }
+    [MaxLength(100)] public string? ApplicationName { get; set; }
+    /// <summary>Ignored when a tenant is chosen: the tenant is the client.</summary>
+    [MaxLength(200)] public string? ClientName { get; set; }
     [MaxLength(200)] public string? ContactName { get; set; }
     [MaxLength(320)] public string? ContactEmail { get; set; }
 }
@@ -42,7 +45,7 @@ internal static class ItTicketMapper
     {
         t.Id, reference = $"IT-{t.Number:D4}", t.Number,
         type = t.Type.ToString(), priority = t.Priority.ToString(), status = t.Status.ToString(), source = t.Source.ToString(),
-        t.Title, t.Description, t.TenantId, t.TenantName, t.RaisedByName, t.RaisedByEmail,
+        t.Title, t.Description, t.ApplicationName, t.ClientName, t.TenantId, t.TenantName, t.RaisedByName, t.RaisedByEmail,
         t.Resolution, t.AssignedTo, t.CreatedAtUtc, t.UpdatedAtUtc, t.ResolvedAtUtc,
     };
 
@@ -96,7 +99,7 @@ public sealed class ItTicketsController(MasterDbContext master, TenantContext te
         {
             Type = request.Type, Priority = request.Priority, Source = ItTicketSource.Tenant,
             Title = title, Description = description,
-            TenantId = tenantId, TenantName = tenantName,
+            TenantId = tenantId, TenantName = tenantName, ClientName = tenantName,
             RaisedByUserId = userId, RaisedByName = User.FindFirstValue(ClaimTypes.Name), RaisedByEmail = email,
         };
         master.ItTickets.Add(ticket);
@@ -158,6 +161,8 @@ public sealed class PlatformItTicketsController(MasterDbContext master) : Contro
         {
             Type = request.Type, Priority = request.Priority, Source = ItTicketSource.Platform,
             Title = title, Description = description, TenantId = request.TenantId, TenantName = tenantName,
+            ApplicationName = string.IsNullOrWhiteSpace(request.ApplicationName) ? ItTicket.DefaultApplication : request.ApplicationName.Trim(),
+            ClientName = tenantName ?? (string.IsNullOrWhiteSpace(request.ClientName) ? null : request.ClientName.Trim()),
             RaisedByName = request.ContactName?.Trim(), RaisedByEmail = request.ContactEmail?.Trim(),
         };
         master.ItTickets.Add(ticket);

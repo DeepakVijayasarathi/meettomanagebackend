@@ -25,6 +25,13 @@ public sealed class AgentJobTests : IDisposable
         _connection.Open();
         _db = new MasterDbContext(new DbContextOptionsBuilder<MasterDbContext>().UseSqlite(_connection).Options);
         _db.Database.EnsureCreated();
+        // PostgreSQL numbers tickets itself; SQLite does not, so tickets created through the API get one here.
+        var number = 100;
+        _db.SavingChanges += (_, _) =>
+        {
+            foreach (var entry in _db.ChangeTracker.Entries<ItTicket>().Where(x => x.State == EntityState.Added && x.Entity.Number == 0).ToList())
+                entry.Entity.Number = ++number;
+        };
         _db.ItTickets.Add(_ticket);
         _db.SaveChanges();
         var user = new ClaimsPrincipal(new ClaimsIdentity([new(ClaimTypes.Name, "owner@example.test")], "test"));
@@ -47,6 +54,28 @@ public sealed class AgentJobTests : IDisposable
         Assert.IsType<OkObjectResult>(await _runner.Claim(default));
         Assert.Equal(AgentJobStatus.Working, Job.Status);
         Assert.IsType<NoContentResult>(await _runner.Claim(default));
+    }
+
+    [Fact]
+    public async Task A_ticket_keeps_its_application_and_client_and_the_runner_learns_only_the_application()
+    {
+        var platform = new PlatformItTicketsController(_db);
+        await platform.Create(new() { Title = "Slow page", Description = "Slow.", ApplicationName = " Shop ", ClientName = "Sample Client" }, default);
+        var ticket = _db.ItTickets.Single(x => x.Title == "Slow page");
+        Assert.Equal("Shop", ticket.ApplicationName);
+        Assert.Equal("Sample Client", ticket.ClientName);
+
+        await _admin.Approve(ticket.Id, new(), default);
+        var claim = System.Text.Json.JsonSerializer.Serialize(Assert.IsType<OkObjectResult>(await _runner.Claim(default)).Value);
+        Assert.Contains("\"application\":\"Shop\"", claim);
+        Assert.DoesNotContain("Sample Client", claim);
+    }
+
+    [Fact]
+    public async Task A_ticket_without_an_application_belongs_to_this_one()
+    {
+        await new PlatformItTicketsController(_db).Create(new() { Title = "Typo", Description = "Typo." }, default);
+        Assert.Equal(ItTicket.DefaultApplication, _db.ItTickets.Single(x => x.Title == "Typo").ApplicationName);
     }
 
     [Fact]

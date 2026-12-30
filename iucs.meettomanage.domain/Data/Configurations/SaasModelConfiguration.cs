@@ -179,6 +179,7 @@ public static class SaasModelConfiguration
             e.Property(x => x.Source).HasConversion<string>().HasMaxLength(16);
             e.HasIndex(x => new { x.Status, x.CreatedAtUtc });
             e.HasIndex(x => new { x.TenantId, x.CreatedAtUtc });
+            e.Property(x => x.ApplicationName).HasDefaultValue(ItTicket.DefaultApplication);
         });
 
         modelBuilder.Entity<AgentJob>(e =>

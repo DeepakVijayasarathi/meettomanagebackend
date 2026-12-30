@@ -247,8 +247,8 @@ public sealed class AgentRunnerController(MasterDbContext master) : ControllerBa
         {
             jobId = job.Id, action = release ? "release" : "fix", job.Instructions,
             result = job.ResultJson is null ? (JsonElement?)null : JsonSerializer.Deserialize<JsonElement>(job.ResultJson),
-            // No tenant or contact details: the agent does not need them to fix code.
-            ticket = new { reference = $"IT-{ticket.Number:D4}", type = ticket.Type.ToString(), ticket.Title, ticket.Description },
+            // No client or contact details: the agent does not need them to fix code.
+            ticket = new { reference = $"IT-{ticket.Number:D4}", application = ticket.ApplicationName, type = ticket.Type.ToString(), ticket.Title, ticket.Description },
         });
     }
 

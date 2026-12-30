@@ -19,6 +19,9 @@ public enum ItTicketSource { Tenant, Platform }
 /// </summary>
 public class ItTicket
 {
+    /// <summary>The application a ticket belongs to when it is not named: this one.</summary>
+    public const string DefaultApplication = "Meet to Manage";
+
     public Guid Id { get; set; } = Guid.NewGuid();
     /// <summary>Human-friendly sequence number shown as IT-0001.</summary>
     public int Number { get; set; }
@@ -28,6 +31,10 @@ public class ItTicket
     public ItTicketSource Source { get; set; } = ItTicketSource.Tenant;
     [MaxLength(200)] public string Title { get; set; } = "";
     [MaxLength(4000)] public string Description { get; set; } = "";
+    /// <summary>Which product the ticket is about. The agent runner picks the code to change from this.</summary>
+    [MaxLength(100)] public string ApplicationName { get; set; } = DefaultApplication;
+    /// <summary>Who it is for: the tenant's name, or whoever the platform team typed for another application.</summary>
+    [MaxLength(200)] public string? ClientName { get; set; }
     /// <summary>Null for tickets the platform team logged without a specific tenant.</summary>
     public Guid? TenantId { get; set; }
     [MaxLength(200)] public string? TenantName { get; set; }
