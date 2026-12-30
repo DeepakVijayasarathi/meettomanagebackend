@@ -386,6 +386,9 @@ namespace iucs.meettomanage.api.Services
             await transfer.UploadAsync(content, _bucket, key, cancellationToken);
         }
 
+        public Task ReplaceAsync(string key, Stream content, CancellationToken cancellationToken = default) =>
+            SaveAsync(key, content, cancellationToken);
+
         public async Task<Stream?> OpenReadAsync(string relativePath, CancellationToken cancellationToken = default)
         {
             RequireOwnedKey(relativePath);

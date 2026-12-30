@@ -114,6 +114,20 @@ namespace iucs.meettomanage.api.Services
             return _s3!.GetReadUrl(key, validFor, contentType);
         }
 
+        /// <summary>Replaced in every store that holds the file, so no old copy is left to be served.</summary>
+        public async Task ReplaceAsync(string key, Stream content, CancellationToken cancellationToken = default)
+        {
+            var local = _local.ExistingFilePath(key) is not null;
+            if (_s3 is not null && await _s3.ExistsAsync(key, cancellationToken) == true)
+            {
+                await _s3.ReplaceAsync(key, content, cancellationToken);
+                if (!local) return;
+                content.Position = 0;
+            }
+
+            await _local.ReplaceAsync(key, content, cancellationToken);
+        }
+
         private IDirectUploadStorage StoreFor(string uploadId) =>
             _s3 is null || LocalFileStorage.IsLocalUploadId(uploadId) ? _local : _s3;
     }

@@ -173,6 +173,9 @@ namespace iucs.meettomanage.api.Services
             return new FileInfo(target).Length;
         }
 
+        public Task ReplaceAsync(string key, Stream content, CancellationToken cancellationToken = default) =>
+            SaveAsync(key, content, cancellationToken);
+
         public async Task<Stream?> OpenReadAsync(string relativePath, CancellationToken cancellationToken = default)
         {
             var path = TryPathFor(relativePath);

@@ -220,6 +220,7 @@ builder.Services.AddTenantWorker<WaitlistBackgroundService>(tenantMode);
 // with no error yet still fail later in the pipeline, which nothing else catches
 builder.Services.AddTenantWorker<RecordingReconciliationBackgroundService>(tenantMode);
 builder.Services.AddTenantWorker<BrowserRecordingRecoveryBackgroundService>(tenantMode);
+builder.Services.AddTenantWorker<RecordingFaststartBackgroundService>(tenantMode);
 builder.Services.AddScoped<iucs.meettomanage.api.Saas.RecordingQuota>();
 builder.Services.AddSingleton<iucs.meettomanage.api.Saas.StatusPageSettingsService>();
 builder.Services.AddSingleton<iucs.meettomanage.api.Saas.PlatformMonitoringSettingsService>();

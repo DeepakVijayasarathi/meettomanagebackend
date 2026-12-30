@@ -53,5 +53,9 @@ namespace iucs.meettomanage.application.Common.Interfaces
 
         /// <summary>A time-limited URL the browser can stream from (supports seeking), shown inline.</summary>
         string GetReadUrl(string key, TimeSpan validFor, string? contentType);
+
+        /// <summary>Overwrites a stored object in one step: readers see the old file or the new one, never a half.</summary>
+        Task ReplaceAsync(string key, Stream content, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("This storage cannot replace a file.");
     }
 }

@@ -14,8 +14,9 @@ RUN apt-get update \
     && apt-get update \
     && apt-get install -y --no-install-recommends postgresql-client-${PG_CLIENT_VERSION} \
     # LibreOffice turns PowerPoint, Word and Excel resources into PDF so they look as uploaded (SlidePdfConverter).
+    # ffmpeg makes browser class recordings open at once (RecordingFaststart).
     # Carlito and Liberation stand in for Calibri and Arial at the same letter widths.
-       libreoffice-impress-nogui libreoffice-writer-nogui libreoffice-calc-nogui fontconfig fonts-crosextra-carlito fonts-liberation \
+       libreoffice-impress-nogui libreoffice-writer-nogui libreoffice-calc-nogui ffmpeg fontconfig fonts-crosextra-carlito fonts-liberation \
     && rm -rf /var/lib/apt/lists/*
 USER $APP_UID
 WORKDIR /app
