@@ -31,6 +31,14 @@ public sealed class AcademyHealthAlertTests : IDisposable
     [Fact]
     public void Rules_flag_each_incident_type_inside_the_two_hour_window()
     {
+        // A morning class marked at midnight is still alerted the next morning, but not a day later.
+        var midnight = iucs.meettomanage.application.Common.ClassDay.EndOfDayUtc(Now);
+        var missedAt5am = new[] { Cls("TeacherNoShow", midnight.AddHours(-19)) };
+        var settings = new AcademyHealthAlertSettingsDto { Enabled = true };
+        Assert.Single(AcademyHealthAlertRules.Evaluate(settings, missedAt5am, [], midnight.AddMinutes(5)));
+        Assert.Single(AcademyHealthAlertRules.Evaluate(settings, missedAt5am, [], midnight.AddHours(7)));
+        Assert.Empty(AcademyHealthAlertRules.Evaluate(settings, missedAt5am, [], midnight.AddHours(13)));
+
         var noShow = Cls("TeacherNoShow", Now.AddMinutes(-30));
         var old = Cls("TeacherNoShow", Now.AddHours(-3));
         var norec = Cls("Completed", Now.AddHours(-1.5), recorded: false, end: Now.AddMinutes(-40));
