@@ -14,7 +14,9 @@ namespace iucs.meettomanage.api.Services
     /// Automatic counterpart to the manual "Mark No-Show" action (SessionsController /
     /// admin Sessions screen): the WBS's "No-Show Handling" (Teacher/Student no-show
     /// capture) is meant to sit alongside "Attendance Automation" as a system-driven
-    /// step, not require an admin to notice and click a button. Runs every 10 minutes;
+    /// step, not require an admin to notice and click a button. A teacher no-show is only
+    /// marked once the class's day has ended (<see cref="ClassDay"/>); a student no-show still
+    /// follows the grace period. Runs every 10 minutes and at midnight;
     /// each cycle looks at every still-<see cref="SessionStatus.Scheduled"/> or
     /// <see cref="SessionStatus.CarriedForward"/> session whose scheduled start is more
     /// than the configured grace period (Settings → Payroll, <see cref="PayrollSettings.GetNoShowGraceAsync"/>)
@@ -67,7 +69,9 @@ namespace iucs.meettomanage.api.Services
                     _logger.LogError(ex, "No-show detection cycle failed; retrying next interval.");
                 }
 
-                await Task.Delay(Interval, stoppingToken);
+                // Wake at midnight itself when that comes before the next regular cycle.
+                var untilMidnight = ClassDay.EndOfDayUtc(DateTime.UtcNow) - DateTime.UtcNow;
+                await Task.Delay(untilMidnight < Interval ? untilMidnight + TimeSpan.FromSeconds(1) : Interval, stoppingToken);
             }
         }
 
@@ -163,9 +167,16 @@ namespace iucs.meettomanage.api.Services
                     var teacherPresent = teacherPresentSessionIds.Contains(session.Id);
                     if (!teacherPresent)
                     {
+                        // The teacher has the rest of the class's day to take it; only once
+                        // midnight has passed is it expired and marked as a no-show.
+                        if (DateTime.UtcNow < ClassDay.EndOfDayUtc(session.ScheduledStartAtUtc))
+                        {
+                            continue;
+                        }
+
                         await sessionService.MarkNoShowSystemAsync(
                             session.Id, NoShowParty.Teacher,
-                            $"Auto-detected: teacher never joined within {gracePeriod.TotalMinutes:0} minutes of the scheduled start.",
+                            "Auto-detected: teacher had not joined by midnight on the day of the class.",
                             cancellationToken);
                         teacherNoShows++;
                         continue;

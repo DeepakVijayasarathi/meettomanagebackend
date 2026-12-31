@@ -214,6 +214,30 @@ namespace iucs.meettomanage.tests
 
             var join = await service.GetJitsiJoinAsync(withinWindow.Id, teacherUser.Id);
             Assert.Equal("trn-within-window", join.Room);
+
+            // A class nobody started stays open for the whole of its day: one from just after
+            // today's midnight is still open now, however many hours ago it was.
+            var earlierToday = new ClassSession
+            {
+                TeacherProfileId = teacher.Id,
+                ScheduledStartAtUtc = ClassDay.EndOfDayUtc(DateTime.UtcNow).AddDays(-1).AddMinutes(1),
+                ScheduledEndAtUtc = ClassDay.EndOfDayUtc(DateTime.UtcNow).AddDays(-1).AddMinutes(31),
+                Status = SessionStatus.Scheduled,
+                MeetingRoomId = "trn-earlier-today",
+            };
+            _db.Context.Add(earlierToday);
+            await _db.Context.SaveChangesAsync();
+            Assert.Equal("trn-earlier-today", (await service.GetJitsiJoinAsync(earlierToday.Id, teacherUser.Id)).Room);
+        }
+
+        [Fact]
+        public void ClassDay_EndsAtIndiaMidnight()
+        {
+            // 05:00 and 23:59 IST on 31 Dec both expire at 00:00 IST on 1 Jan (18:30 UTC).
+            var midnight = new DateTime(2026, 12, 31, 18, 30, 0, DateTimeKind.Utc);
+            Assert.Equal(midnight, ClassDay.EndOfDayUtc(new DateTime(2026, 12, 30, 23, 30, 0, DateTimeKind.Utc)));
+            Assert.Equal(midnight, ClassDay.EndOfDayUtc(midnight.AddMinutes(-1)));
+            Assert.Equal(midnight.AddDays(1), ClassDay.EndOfDayUtc(midnight));
         }
 
         [Fact]

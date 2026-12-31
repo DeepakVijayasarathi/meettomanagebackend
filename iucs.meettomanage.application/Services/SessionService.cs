@@ -2495,6 +2495,18 @@ namespace iucs.meettomanage.application.Services
                 .FirstOrDefaultAsync(cancellationToken);
         }
 
+        private static DateTime JoinClosesAtUtc(ClassSession session)
+        {
+            var afterEnd = session.ScheduledEndAtUtc + TeacherLateJoinGrace;
+            var endOfDay = ClassDay.EndOfDayUtc(session.ScheduledStartAtUtc);
+            return session.Status switch
+            {
+                SessionStatus.Scheduled or SessionStatus.CarriedForward => afterEnd > endOfDay ? afterEnd : endOfDay,
+                SessionStatus.TeacherNoShow => endOfDay,
+                _ => afterEnd,
+            };
+        }
+
         public async Task<JitsiJoinDto> GetJitsiJoinAsync(Guid sessionId, Guid userId, CancellationToken cancellationToken = default)
         {
             // Confirmed live: a teacher and a student, each joining from their own portal after
@@ -2548,7 +2560,8 @@ namespace iucs.meettomanage.application.Services
             // Client (reported live, repeatedly): Join must be open "at all times for everyone" --
             // teachers and parents (staff monitors already had no window). A genuine participant
             // (checked above) can join any time before the class and until 3 hours after its end,
-            // even once the system auto-marked it. Only a class that was cancelled or moved is closed.
+            // even once it was ended. Only a class that was cancelled or moved is closed. A class
+            // nobody has started stays open until midnight of its day, then expires (ClassDay).
             var isParticipant = !isMonitor;
             var now = DateTime.UtcNow;
             if (isParticipant)
@@ -2557,7 +2570,7 @@ namespace iucs.meettomanage.application.Services
                 {
                     throw new DomainValidationException("This class was cancelled or moved, so it can't be joined.");
                 }
-                if (now > session.ScheduledEndAtUtc + TeacherLateJoinGrace && session.Status != SessionStatus.InProgress)
+                if (session.Status != SessionStatus.InProgress && now > JoinClosesAtUtc(session))
                 {
                     throw new DomainValidationException("This class has already ended.");
                 }
@@ -2798,7 +2811,9 @@ namespace iucs.meettomanage.application.Services
                 {
                     throw new DomainValidationException("This class hasn't opened for joining yet.");
                 }
-                if (session.Status != SessionStatus.InProgress && now > session.ScheduledEndAtUtc)
+                var notStarted = session.Status is SessionStatus.Scheduled or SessionStatus.CarriedForward;
+                var closesAt = notStarted ? ClassDay.EndOfDayUtc(session.ScheduledStartAtUtc) : session.ScheduledEndAtUtc;
+                if (session.Status != SessionStatus.InProgress && now > closesAt && now > session.ScheduledEndAtUtc)
                 {
                     throw new DomainValidationException("This class has already ended.");
                 }

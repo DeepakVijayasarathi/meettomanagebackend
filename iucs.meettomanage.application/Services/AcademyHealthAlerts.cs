@@ -62,6 +62,9 @@ namespace iucs.meettomanage.application.Services
         public const int DropsCritical = 6;
         public const int LateStartsToday = 3;
         public static readonly TimeSpan Window = TimeSpan.FromHours(2);
+        /// <summary>A teacher no-show is only marked at midnight (ClassDay), long after a morning class started,
+        /// so it stays alertable this long after that midnight -- enough to outlast overnight quiet hours.</summary>
+        public static readonly TimeSpan NoShowAlertAfterMidnight = TimeSpan.FromHours(12);
         /// <summary>A recording can still be processing just after a class ends, so it is only "missing" after this long.</summary>
         public static readonly TimeSpan RecordingGrace = TimeSpan.FromMinutes(15);
 
@@ -75,7 +78,8 @@ namespace iucs.meettomanage.application.Services
             var since = nowUtc - Window;
 
             if (s.TeacherNoShow)
-                foreach (var c in classes.Where(c => c.Status == nameof(SessionStatus.TeacherNoShow) && c.ScheduledStartUtc >= since && c.ScheduledStartUtc <= nowUtc))
+                foreach (var c in classes.Where(c => c.Status == nameof(SessionStatus.TeacherNoShow) && c.ScheduledStartUtc <= nowUtc
+                    && (c.ScheduledStartUtc >= since || JustExpired(c.ScheduledStartUtc, nowUtc))))
                     found.Add(new(Key(NoShow, c.SessionId.ToString("N")), NoShow, "critical",
                         $"Teacher did not join: {c.ClassName}", $"{c.Teacher} did not join the {c.ClassName} class that was due at {Ist(c.ScheduledStartUtc)} India time."));
 
@@ -105,6 +109,12 @@ namespace iucs.meettomanage.application.Services
                         $"{late.Count} classes today started more than {AcademyHealthAnalytics.LateGraceMinutes:0} minutes after their scheduled time. Open Academy health to see which teachers."));
             }
             return found;
+        }
+
+        private static bool JustExpired(DateTime startUtc, DateTime nowUtc)
+        {
+            var midnight = ClassDay.EndOfDayUtc(startUtc);
+            return midnight <= nowUtc && midnight >= nowUtc - NoShowAlertAfterMidnight;
         }
 
         /// <summary>True while it is inside the academy's quiet hours (India time). Equal start and end means no quiet window.</summary>
@@ -176,7 +186,16 @@ namespace iucs.meettomanage.application.Services
             if (!settings.Enabled || AcademyHealthAlertRules.IsQuiet(settings, nowUtc)) return 0;
 
             var snapshot = await health.GetAsync("24h", ct);
-            var candidates = AcademyHealthAlertRules.Evaluate(settings, snapshot.Classes, snapshot.Drops, nowUtc);
+            var classes = snapshot.Classes.ToList();
+            // Quiet hours can hold a midnight no-show until the class is more than 24h old, outside the
+            // snapshot above. Only those missed classes are added, so the other rules see the same data.
+            if (settings.QuietHoursEnabled && settings.TeacherNoShow)
+            {
+                var seen = classes.Select(c => c.SessionId).ToHashSet();
+                classes.AddRange((await health.GetAsync("7d", ct)).Classes
+                    .Where(c => c.Status == nameof(SessionStatus.TeacherNoShow) && !seen.Contains(c.SessionId)));
+            }
+            var candidates = AcademyHealthAlertRules.Evaluate(settings, classes, snapshot.Drops, nowUtc);
             if (candidates.Count == 0) return 0;
 
             var admins = await unitOfWork.Repository<User>().Query()
