@@ -52,6 +52,21 @@ public sealed class PlatformTenantConfigurationController(MasterDbContext master
     public Task<IActionResult> StartStorageSync(Guid tenantId, StorageController.StartSyncRequest request, CancellationToken ct) =>
         InStorage(tenantId, c => Task.FromResult(Unwrap(c.Sync(request))), ct);
 
+    // ---- Enrollment form fields: chosen here by the operator, read by the tenant's enrollment form ------------------
+    [HttpGet("enrollment-form")]
+    public async Task<IActionResult> EnrollmentForm(Guid tenantId, CancellationToken ct) =>
+        Ok(await InTenant(tenantId, sp => sp.GetRequiredService<IEnrollmentService>().GetFieldsAsync(ct), ct));
+
+    [HttpPut("enrollment-form")]
+    public async Task<IActionResult> SaveEnrollmentForm(Guid tenantId, List<EnrollmentFieldDto> fields, CancellationToken ct) =>
+        Ok(await InTenant(tenantId, async sp =>
+        {
+            var value = EnrollmentFields.Serialize(fields);
+            await sp.GetRequiredService<ISettingsService>().UpsertAsync(
+                [new UpdateSettingRequest { Key = EnrollmentFields.SettingKey, Value = value, Category = domain.Enums.SettingCategory.General }], ct);
+            return EnrollmentFields.Parse(value);
+        }, ct));
+
     [HttpGet("configuration")]
     public async Task<IActionResult> Configuration(Guid tenantId, CancellationToken ct) =>
         Ok(await InTenant(tenantId, sp => sp.GetRequiredService<ISettingsService>().GetAllAsync(ct), ct));

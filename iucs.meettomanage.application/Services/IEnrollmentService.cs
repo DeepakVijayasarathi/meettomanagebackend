@@ -6,6 +6,9 @@ namespace iucs.meettomanage.application.Services
 {
     public interface IEnrollmentService
     {
+        /// <summary>The enrollment form fields this tenant asks for.</summary>
+        Task<IReadOnlyList<Common.EnrollmentFieldDto>> GetFieldsAsync(CancellationToken cancellationToken = default);
+
         /// <summary>Parent submits (or resubmits after rejection) the mandatory first-login form.</summary>
         Task<EnrollmentFormDto> SubmitAsync(Guid parentUserId, SubmitEnrollmentFormRequest request, CancellationToken cancellationToken = default);
 

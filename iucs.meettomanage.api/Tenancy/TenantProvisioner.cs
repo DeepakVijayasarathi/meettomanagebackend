@@ -3,7 +3,9 @@ using iucs.meettomanage.api.Data;
 using iucs.meettomanage.application.Common;
 using iucs.meettomanage.application.Common.Exceptions;
 using iucs.meettomanage.domain.Data;
+using iucs.meettomanage.domain.Entities.Settings;
 using iucs.meettomanage.domain.Entities.Tenancy;
+using iucs.meettomanage.domain.Enums;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
@@ -28,6 +30,11 @@ public sealed class CreateTenantRequest
     /// default plan (a free trial); an attached existing database starts on the unlimited "legacy" plan.
     /// </summary>
     [RegularExpression("^[a-z][a-z0-9_-]{1,49}$")] public string? PlanCode { get; set; }
+    /// <summary>
+    /// The enrollment form's fields. Omitted: a new database gets the standard list, and an attached
+    /// existing database keeps the form it already has.
+    /// </summary>
+    public List<EnrollmentFieldDto>? EnrollmentFields { get; set; }
 }
 
 public sealed class TenantProvisioner(IServiceProvider services, IDbContextFactory<MasterDbContext> masterFactory,
@@ -35,6 +42,8 @@ public sealed class TenantProvisioner(IServiceProvider services, IDbContextFacto
 {
     public async Task<Tenant> CreateAsync(CreateTenantRequest request, CancellationToken ct)
     {
+        // Reject a bad field list before anything is registered or created.
+        if (request.EnrollmentFields is not null) application.Common.EnrollmentFields.Serialize(request.EnrollmentFields);
         await using var master = await masterFactory.CreateDbContextAsync(ct);
         var databaseName = string.IsNullOrWhiteSpace(request.DatabaseName)
             ? "mt_" + Guid.NewGuid().ToString("N") : request.DatabaseName.Trim();
@@ -46,6 +55,18 @@ public sealed class TenantProvisioner(IServiceProvider services, IDbContextFacto
         try { await master.SaveChangesAsync(ct); }
         catch (DbUpdateException) { throw new ConflictException("The tenant code or database name is already registered."); }
         return await ProvisionAsync(tenant.Id, request, ct);
+    }
+
+    private async Task SaveEnrollmentFieldsAsync(Tenant tenant, List<EnrollmentFieldDto> fields, CancellationToken ct)
+    {
+        using var scope = services.GetRequiredService<TenantScopeFactory>().CreateScope(tenant);
+        var database = scope.ServiceProvider.GetRequiredService<MeetToManageDbContext>();
+        var value = application.Common.EnrollmentFields.Serialize(fields);
+        var setting = await database.Set<AppSetting>().SingleOrDefaultAsync(s => s.Key == application.Common.EnrollmentFields.SettingKey, ct);
+        if (setting is null)
+            database.Add(new AppSetting { Key = application.Common.EnrollmentFields.SettingKey, Value = value, Category = SettingCategory.General });
+        else setting.Value = value;
+        await database.SaveChangesAsync(ct);
     }
 
     private string? MasterDatabaseName() =>
@@ -105,6 +126,9 @@ public sealed class TenantProvisioner(IServiceProvider services, IDbContextFacto
                 seedValues[name] = value;
             var seed = new ConfigurationBuilder().AddConfiguration(configuration).AddInMemoryCollection(seedValues).Build();
             await DatabaseInitializer.InitializeAsync(services, seed, tenant);
+            var fields = request.EnrollmentFields
+                ?? (existingDatabase ? null : application.Common.EnrollmentFields.NewTenantDefaults());
+            if (fields is not null) await SaveEnrollmentFieldsAsync(tenant, fields, ct);
             // An existing database's users are not in the shared login registry yet, so keep the
             // client Suspended: run "Sync imported logins", then activate it.
             tenant.Status = existingDatabase ? TenantStatus.Suspended : TenantStatus.Active;

@@ -20,6 +20,13 @@ namespace iucs.meettomanage.api.Controllers
             _enrollmentService = enrollmentService;
         }
 
+        /// <summary>The fields to show and which are required (chosen by the platform admin).</summary>
+        [HttpGet("fields")]
+        [Authorize]
+        [AnyPlan]
+        public async Task<ActionResult<IReadOnlyList<application.Common.EnrollmentFieldDto>>> Fields(CancellationToken cancellationToken) =>
+            Ok(await _enrollmentService.GetFieldsAsync(cancellationToken));
+
         /// <summary>Mandatory first-login enrollment form submission by the parent.</summary>
         [HttpPost]
         [Authorize(Roles = nameof(UserRole.Parent))]
