@@ -8,6 +8,7 @@ using iucs.meettomanage.application.Dto.Enrollment;
 using iucs.meettomanage.domain.Entities.Academics;
 using iucs.meettomanage.domain.Entities.Admission;
 using iucs.meettomanage.domain.Entities.Billing;
+using iucs.meettomanage.domain.Entities.Settings;
 using iucs.meettomanage.domain.Entities.Users;
 using iucs.meettomanage.domain.Enums;
 using iucs.meettomanage.domain.Repository;
@@ -59,7 +60,7 @@ namespace iucs.meettomanage.application.Services
             SubmitEnrollmentFormRequest request,
             CancellationToken cancellationToken = default)
         {
-            ValidateRequiredFields(request.FormDataJson);
+            ValidateRequiredFields(request.FormDataJson, await RequiredOnSubmitAsync(cancellationToken));
 
             var parent = await GetParentAsync(parentUserId, cancellationToken);
 
@@ -176,7 +177,12 @@ namespace iucs.meettomanage.application.Services
             SubmitEnrollmentFormRequest request,
             CancellationToken cancellationToken = default)
         {
-            ValidateRequiredFields(request.FormDataJson);
+            // Staff correcting an older submission are not held to fields added since it was sent:
+            // only what approval itself needs is required.
+            var fields = await GetFieldsAsync(cancellationToken);
+            var gradeRequired = fields.Any(f => f.Key == "grade" && f.Required);
+            ValidateRequiredFields(request.FormDataJson,
+                gradeRequired ? RequiredFormFields : [.. RequiredFormFields.Where(k => k != "grade")]);
 
             // Load tracked so the mutation persists (BaseQuery is AsNoTracking).
             var form = await _unitOfWork.Repository<EnrollmentForm>()
@@ -712,12 +718,30 @@ namespace iucs.meettomanage.application.Services
             return CsvWriter.BuildCsv(headers, rows);
         }
 
+        public async Task<IReadOnlyList<EnrollmentFieldDto>> GetFieldsAsync(CancellationToken cancellationToken = default) =>
+            EnrollmentFields.Parse(await StoredFieldsAsync(cancellationToken));
+
+        private Task<string?> StoredFieldsAsync(CancellationToken cancellationToken) =>
+            _unitOfWork.Repository<AppSetting>().Query()
+                .Where(s => s.Key == EnrollmentFields.SettingKey)
+                .Select(s => s.Value)
+                .FirstOrDefaultAsync(cancellationToken);
+
+        /// <summary>A tenant with a chosen field list requires exactly what it marked; one without keeps the original four.</summary>
+        private async Task<IReadOnlyList<string>> RequiredOnSubmitAsync(CancellationToken cancellationToken)
+        {
+            var stored = await StoredFieldsAsync(cancellationToken);
+            return string.IsNullOrWhiteSpace(stored)
+                ? RequiredFormFields
+                : [.. EnrollmentFields.Parse(stored).Where(f => f.Required).Select(f => f.Key), "courseInterest"];
+        }
+
         /// <summary>
-        /// Parses <paramref name="formDataJson"/> and requires every <see cref="RequiredFormFields"/>
+        /// Parses <paramref name="formDataJson"/> and requires every <paramref name="required"/>
         /// key to be present with a non-blank string value. Shared by Submit and the admin Edit
         /// dialog's save — both write the same document the review queue reads back.
         /// </summary>
-        private static void ValidateRequiredFields(string formDataJson)
+        private static void ValidateRequiredFields(string formDataJson, IReadOnlyList<string> required)
         {
             JsonDocument document;
             try
@@ -731,7 +755,7 @@ namespace iucs.meettomanage.application.Services
 
             using (document)
             {
-                var missing = RequiredFormFields.Where(field =>
+                var missing = required.Where(field =>
                     !document.RootElement.TryGetProperty(field, out var value)
                     || value.ValueKind != JsonValueKind.String
                     || string.IsNullOrWhiteSpace(value.GetString())).ToList();

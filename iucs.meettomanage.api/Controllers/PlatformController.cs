@@ -132,6 +132,11 @@ public sealed class PlatformController(IConfiguration configuration, IPasswordHa
         return Ok(new { tenant.CustomDomain, tenant.CustomDomainVerifiedAtUtc });
     }
 
+    /// <summary>The field list the "New tenant" form starts from.</summary>
+    [HttpGet("enrollment-form/defaults"), Authorize(Policy = "PlatformAdmin")]
+    public ActionResult<List<application.Common.EnrollmentFieldDto>> EnrollmentFormDefaults() =>
+        application.Common.EnrollmentFields.NewTenantDefaults();
+
     [HttpPost("tenants"), Authorize(Policy = "PlatformAdmin")]
     public async Task<IActionResult> Create(CreateTenantRequest request, CancellationToken ct)
     {

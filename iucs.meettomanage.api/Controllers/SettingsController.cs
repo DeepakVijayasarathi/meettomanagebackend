@@ -53,6 +53,12 @@ namespace iucs.meettomanage.api.Controllers
             }
             // AI on/off belongs to the platform operator: an academy cannot write it.
             if (Tenant is not null) updates.RemoveAll(u => u.Key == AiSettingKey);
+            // So is the enrollment form: the platform admin chooses its fields.
+            if (Tenant is not null)
+            {
+                updates.RemoveAll(u => string.Equals(u.Key?.Trim(), application.Common.EnrollmentFields.SettingKey, StringComparison.OrdinalIgnoreCase));
+                if (updates.Count == 0) return Ok(ApplyPlatformAiSwitch(await _settingsService.GetAllAsync(cancellationToken)));
+            }
             return Ok(ApplyPlatformAiSwitch(await _settingsService.UpsertAsync(updates, cancellationToken)));
         }
 
