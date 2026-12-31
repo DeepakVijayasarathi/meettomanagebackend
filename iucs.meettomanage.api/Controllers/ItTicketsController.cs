@@ -1,6 +1,8 @@
 using System.ComponentModel.DataAnnotations;
 using System.Security.Claims;
+using iucs.meettomanage.api.Services;
 using iucs.meettomanage.api.Tenancy;
+using iucs.meettomanage.application.Common.Interfaces;
 using iucs.meettomanage.application.Common.Exceptions;
 using iucs.meettomanage.domain.Data;
 using iucs.meettomanage.domain.Entities.Saas;
@@ -46,7 +48,7 @@ internal static class ItTicketMapper
         t.Id, reference = $"IT-{t.Number:D4}", t.Number,
         type = t.Type.ToString(), priority = t.Priority.ToString(), status = t.Status.ToString(), source = t.Source.ToString(),
         t.Title, t.Description, t.ApplicationName, t.ClientName, t.TenantId, t.TenantName, t.RaisedByName, t.RaisedByEmail,
-        t.Resolution, t.AssignedTo, t.CreatedAtUtc, t.UpdatedAtUtc, t.ResolvedAtUtc,
+        t.Resolution, t.AssignedTo, imageCount = t.ImagePaths.Count, t.CreatedAtUtc, t.UpdatedAtUtc, t.ResolvedAtUtc,
     };
 
     public static void Apply(ItTicket t, UpdateItTicketRequest r)
@@ -65,12 +67,58 @@ internal static class ItTicketMapper
 }
 
 /// <summary>
+/// Ticket screenshots. They live in the platform's own store, not a tenant's, because the platform
+/// team reads every tenant's tickets from one board.
+/// </summary>
+internal static class ItTicketImages
+{
+    public const string Store = "platform-marketing";
+    public const int MaxImages = 5;
+    public const int MaxBytes = 5 * 1024 * 1024;
+
+    public static async Task AddAsync(MasterDbContext master, IFileStorage storage, ItTicket ticket, IFormFile file, CancellationToken ct)
+    {
+        if (ticket.ImagePaths.Count >= MaxImages) throw new DomainValidationException($"A ticket can have at most {MaxImages} images.");
+        if (file.Length is 0 or > MaxBytes) throw new DomainValidationException("Each image must be 5 MB or smaller.");
+
+        using var content = new MemoryStream();
+        await file.CopyToAsync(content, ct);
+        // The type comes from the bytes: the file name and content type are whatever the sender says.
+        var extension = Sniff(content.GetBuffer().AsSpan(0, (int)content.Length))
+            ?? throw new DomainValidationException("Only PNG, JPG, GIF or WebP images can be attached.");
+        content.Position = 0;
+        var stored = await storage.StoreAsync(content, "ticket" + extension, ct);
+
+        ticket.ImagePaths = [.. ticket.ImagePaths, stored.RelativePath];
+        ticket.UpdatedAtUtc = DateTime.UtcNow;
+        await master.SaveChangesAsync(ct);
+    }
+
+    public static async Task<IActionResult> ReadAsync(ControllerBase controller, IFileStorage storage, ItTicket ticket, int index, CancellationToken ct)
+    {
+        if (index < 0 || index >= ticket.ImagePaths.Count) throw new NotFoundException("Image on ticket", ticket.Id);
+        var path = ticket.ImagePaths[index];
+        var stream = await storage.OpenReadAsync(path, ct) ?? throw new NotFoundException("Image on ticket", ticket.Id);
+        var type = Path.GetExtension(path) switch { ".png" => "image/png", ".gif" => "image/gif", ".webp" => "image/webp", _ => "image/jpeg" };
+        controller.Response.Headers["X-Content-Type-Options"] = "nosniff";
+        return controller.File(stream, type);
+    }
+
+    private static string? Sniff(ReadOnlySpan<byte> b) =>
+        b.StartsWith((ReadOnlySpan<byte>)[0x89, 0x50, 0x4E, 0x47]) ? ".png"
+        : b.StartsWith((ReadOnlySpan<byte>)[0xFF, 0xD8, 0xFF]) ? ".jpg"
+        : b.StartsWith("GIF8"u8) ? ".gif"
+        : b.Length > 12 && b.StartsWith("RIFF"u8) && b[8..12].SequenceEqual("WEBP"u8) ? ".webp"
+        : null;
+}
+
+/// <summary>
 /// Tenant side: "Raise Ticket to IT". An academy administrator reports a bug, requests a service or
 /// sends feedback; it is saved to the master <c>it_ticket</c> table where the platform team's
 /// "Todo Tickets" board picks it up. A tenant only ever sees its own tickets.
 /// </summary>
 [ApiController, Route("api/it-tickets"), Authorize(Roles = nameof(UserRole.Admin))]
-public sealed class ItTicketsController(MasterDbContext master, TenantContext tenant, MeetToManageDbContext business) : ControllerBase
+public sealed class ItTicketsController(MasterDbContext master, TenantContext tenant, MeetToManageDbContext business, ItTicketAlerts? alerts = null) : ControllerBase
 {
     private Guid TenantId => tenant.TenantId ?? throw new ForbiddenException("A tenant-bound session is required.");
 
@@ -104,14 +152,49 @@ public sealed class ItTicketsController(MasterDbContext master, TenantContext te
         };
         master.ItTickets.Add(ticket);
         await master.SaveChangesAsync(ct);
+        if (alerts is not null) await alerts.NewTicketAsync(ticket);
         return Created($"api/it-tickets/{ticket.Id}", ItTicketMapper.ToDto(ticket));
+    }
+
+    [HttpPost("{id:guid}/images"), RequestSizeLimit(ItTicketImages.MaxBytes + 65536)]
+    public async Task<IActionResult> AddImage(Guid id, IFormFile file, [FromKeyedServices(ItTicketImages.Store)] IFileStorage storage, CancellationToken ct)
+    {
+        var ticket = await OwnAsync(id, ct);
+        await ItTicketImages.AddAsync(master, storage, ticket, file, ct);
+        return Ok(ItTicketMapper.ToDto(ticket));
+    }
+
+    [HttpGet("{id:guid}/images/{index:int}")]
+    public async Task<IActionResult> Image(Guid id, int index, [FromKeyedServices(ItTicketImages.Store)] IFileStorage storage, CancellationToken ct) =>
+        await ItTicketImages.ReadAsync(this, storage, await OwnAsync(id, ct), index, ct);
+
+    private async Task<ItTicket> OwnAsync(Guid id, CancellationToken ct)
+    {
+        var tenantId = TenantId;
+        return await master.ItTickets.SingleOrDefaultAsync(x => x.Id == id && x.TenantId == tenantId, ct)
+            ?? throw new NotFoundException("Ticket", id);
     }
 }
 
 /// <summary>Platform console "Todo Tickets": every tenant's bugs, service requests and feedback in one board.</summary>
 [ApiController, Route("api/platform/it-tickets"), Authorize(Policy = "PlatformAdmin")]
-public sealed class PlatformItTicketsController(MasterDbContext master) : ControllerBase
+public sealed class PlatformItTicketsController(MasterDbContext master, ItTicketAlerts? alerts = null) : ControllerBase
 {
+    [HttpPost("{id:guid}/images"), RequestSizeLimit(ItTicketImages.MaxBytes + 65536)]
+    public async Task<IActionResult> AddImage(Guid id, IFormFile file, [FromKeyedServices(ItTicketImages.Store)] IFileStorage storage, CancellationToken ct)
+    {
+        var ticket = await master.ItTickets.SingleOrDefaultAsync(x => x.Id == id, ct) ?? throw new NotFoundException("Ticket", id);
+        await ItTicketImages.AddAsync(master, storage, ticket, file, ct);
+        return Ok(ItTicketMapper.ToDto(ticket));
+    }
+
+    [HttpGet("{id:guid}/images/{index:int}")]
+    public async Task<IActionResult> Image(Guid id, int index, [FromKeyedServices(ItTicketImages.Store)] IFileStorage storage, CancellationToken ct)
+    {
+        var ticket = await master.ItTickets.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, ct) ?? throw new NotFoundException("Ticket", id);
+        return await ItTicketImages.ReadAsync(this, storage, ticket, index, ct);
+    }
+
     [HttpGet]
     public async Task<IActionResult> List([FromQuery] ItTicketType? type, [FromQuery] ItTicketStatus? status,
         [FromQuery] Guid? tenantId, [FromQuery] string? search, CancellationToken ct)
@@ -167,6 +250,7 @@ public sealed class PlatformItTicketsController(MasterDbContext master) : Contro
         };
         master.ItTickets.Add(ticket);
         await master.SaveChangesAsync(ct);
+        if (alerts is not null) await alerts.NewTicketAsync(ticket);
         return Created($"api/platform/it-tickets/{ticket.Id}", ItTicketMapper.ToDto(ticket));
     }
 

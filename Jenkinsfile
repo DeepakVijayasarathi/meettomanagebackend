@@ -34,9 +34,7 @@ pipeline {
         DOCKER_NETWORK     = 'reader-network'
     }
 
-    triggers {
-        githubPush()
-    }
+    // No triggers on purpose: a push never deploys. Deploy by hand with "Build Now" in Jenkins.
 
     stages {
 

@@ -117,6 +117,8 @@ builder.Services.AddScoped<ITokenService, JwtTokenService>();
 builder.Services.AddScoped<SmtpEmailSender>();
 builder.Services.AddHttpClient(nameof(SmtpEmailSender), client => client.Timeout = TimeSpan.FromSeconds(15));
 builder.Services.AddScoped<IEmailSender>(sp => sp.GetRequiredService<SmtpEmailSender>());
+// New IT ticket alerts to the platform team: always the platform's Resend account, never a tenant's SMTP.
+builder.Services.AddHttpClient<iucs.meettomanage.api.Services.ItTicketAlerts>(client => client.Timeout = TimeSpan.FromSeconds(10));
 // WhatsApp Business Cloud API delivery, driven by the DB "whatsapp" integration.
 builder.Services.AddScoped<IWhatsAppSender, WhatsAppSender>();
 // SMS delivery (MSG91/Twilio), driven by the DB "sms" integration.

@@ -44,6 +44,8 @@ public class ItTicket
     /// <summary>The IT team's reply, shown back to the tenant.</summary>
     [MaxLength(4000)] public string? Resolution { get; set; }
     [MaxLength(200)] public string? AssignedTo { get; set; }
+    /// <summary>Storage keys of the optional screenshots, in the order they were attached.</summary>
+    public List<string> ImagePaths { get; set; } = [];
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
     public DateTime? ResolvedAtUtc { get; set; }
