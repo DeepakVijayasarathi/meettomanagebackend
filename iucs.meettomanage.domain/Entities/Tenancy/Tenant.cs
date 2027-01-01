@@ -24,4 +24,7 @@ public sealed class Tenant
     /// before the switch existed, until startup copies over the academy's own old "ai.enabled" setting.
     /// </summary>
     public bool? AiEnabled { get; set; }
+
+    /// <summary>"Give turn" and the young children's game screens. Off until the platform operator turns it on.</summary>
+    public bool GiveTurnEnabled { get; set; }
 }

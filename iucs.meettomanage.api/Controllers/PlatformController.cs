@@ -66,7 +66,7 @@ public sealed class PlatformController(IConfiguration configuration, IPasswordHa
 
     [HttpGet("tenants"), Authorize(Policy = "PlatformAdmin")]
     public async Task<IActionResult> List(CancellationToken ct) => Ok(await master.Tenants.AsNoTracking()
-        .OrderBy(x => x.CreatedAtUtc).Select(x => new { x.Id, x.Code, x.Name, x.CustomDomain, x.CustomDomainVerifiedAtUtc, x.Status, x.CreatedAtUtc, x.ProvisionedAtUtc, AiEnabled = x.AiEnabled ?? true }).ToListAsync(ct));
+        .OrderBy(x => x.CreatedAtUtc).Select(x => new { x.Id, x.Code, x.Name, x.CustomDomain, x.CustomDomainVerifiedAtUtc, x.Status, x.CreatedAtUtc, x.ProvisionedAtUtc, AiEnabled = x.AiEnabled ?? true, x.GiveTurnEnabled }).ToListAsync(ct));
 
     public sealed class SetCustomDomainRequest
     {
@@ -167,6 +167,18 @@ public sealed class PlatformController(IConfiguration configuration, IPasswordHa
     {
         var tenant = await master.Tenants.SingleOrDefaultAsync(x => x.Id == id, ct) ?? throw new NotFoundException("Tenant", id);
         tenant.AiEnabled = request.Enabled;
+        await master.SaveChangesAsync(ct);
+        return NoContent();
+    }
+
+    public sealed class SetGiveTurnRequest { public bool Enabled { get; set; } }
+
+    /// <summary>Turns "Give turn" and the young children's game screens on or off for the tenant. Off by default.</summary>
+    [HttpPut("tenants/{id:guid}/give-turn"), Authorize(Policy = "PlatformAdmin")]
+    public async Task<IActionResult> SetGiveTurn(Guid id, SetGiveTurnRequest request, CancellationToken ct)
+    {
+        var tenant = await master.Tenants.SingleOrDefaultAsync(x => x.Id == id, ct) ?? throw new NotFoundException("Tenant", id);
+        tenant.GiveTurnEnabled = request.Enabled;
         await master.SaveChangesAsync(ct);
         return NoContent();
     }

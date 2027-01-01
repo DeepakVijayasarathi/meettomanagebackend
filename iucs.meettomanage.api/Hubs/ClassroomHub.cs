@@ -1,3 +1,4 @@
+using iucs.meettomanage.api.Tenancy;
 using System.Collections.Concurrent;
 using System.Security.Claims;
 using iucs.meettomanage.application.Common.Interfaces;
@@ -58,13 +59,27 @@ namespace iucs.meettomanage.api.Hubs
         private readonly IClassroomPresenceTracker _presenceTracker;
         private readonly IClassSessionEventLogService _eventLog;
 
+        /// <summary>A learning game being played together. A null holder means it is shared but no child has the turn.</summary>
+        public record GameTurnState(string? ConnectionId, string? Name);
+
+        private static readonly ConcurrentDictionary<string, GameTurnState> GameTurns = new();
+        private static readonly ConcurrentDictionary<string, string> GameStates = new();
+        private const int MaxGameStateLength = 4000;
+
+        private readonly TenantContext? _tenant;
+
+        /// <summary>Off unless the platform operator turned it on for this academy.</summary>
+        private bool GiveTurnEnabled => _tenant is { GiveTurnEnabled: true };
+
         public ClassroomHub(
             ISessionService sessionService,
             IGamificationService gamificationService,
             IAcademicOpsService academicOpsService,
             IClassroomPresenceTracker presenceTracker,
-            IClassSessionEventLogService eventLog)
+            IClassSessionEventLogService eventLog,
+            TenantContext? tenant = null)
         {
+            _tenant = tenant;
             _sessionService = sessionService;
             _gamificationService = gamificationService;
             _academicOpsService = academicOpsService;
@@ -299,6 +314,16 @@ namespace iucs.meettomanage.api.Hubs
             // Same idea again for whoever the teacher currently has pinned/spotlighted — a
             // student who joins after the teacher already pinned themselves (or anyone else)
             // should land on that same view, not the room's default tile layout with no pin.
+            await Clients.Caller.SendAsync("GameFeatures", GiveTurnEnabled);
+            if (GiveTurnEnabled && GameTurns.TryGetValue(StateKey(sessionId), out var gameTurn))
+            {
+                if (GameStates.TryGetValue(StateKey(sessionId), out var gameState))
+                {
+                    await Clients.Caller.SendAsync("GameState", gameState);
+                }
+                await Clients.Caller.SendAsync("GameTurn", gameTurn);
+            }
+
             if (PinnedParticipant.TryGetValue(StateKey(sessionId), out var pinnedId))
             {
                 await Clients.Caller.SendAsync("Pinned", pinnedId);
@@ -665,6 +690,59 @@ namespace iucs.meettomanage.api.Hubs
             await Clients.Client(connectionId).SendAsync("BoardAccess", allowed);
         }
 
+        // ---- give turn (one child plays a learning game, the class watches) ----
+
+        /// <summary>
+        /// Teacher-only. shared=false ends play-together, so everyone goes back to their own copy.
+        /// Otherwise the game is shared and connectionId (or nobody, when null) has the turn.
+        /// </summary>
+        public async Task SetGameTurn(string sessionId, bool shared, string? connectionId)
+        {
+            if (!GiveTurnEnabled || !IsTeacherInRoom(sessionId))
+            {
+                return;
+            }
+
+            var key = StateKey(sessionId);
+            GameTurnState? turn = null;
+            if (shared)
+            {
+                ParticipantState? player = null;
+                if (connectionId is not null
+                    && (!Rooms.TryGetValue(key, out var room) || !room.TryGetValue(connectionId, out player)))
+                {
+                    return;
+                }
+
+                turn = new GameTurnState(connectionId, player?.Name);
+                GameTurns[key] = turn;
+            }
+            else
+            {
+                GameTurns.TryRemove(key, out _);
+                GameStates.TryRemove(key, out _);
+            }
+
+            await Clients.Group(Group(sessionId)).SendAsync("GameTurn", turn);
+        }
+
+        /// <summary>The shared game as it now looks. Accepted only from the teacher or the child whose turn it is.</summary>
+        public async Task SendGameState(string sessionId, string stateJson)
+        {
+            var key = StateKey(sessionId);
+            if (!GiveTurnEnabled
+                || !IsJoined(sessionId)
+                || stateJson.Length > MaxGameStateLength
+                || !GameTurns.TryGetValue(key, out var turn)
+                || (turn.ConnectionId != Context.ConnectionId && !IsTeacherInRoom(sessionId)))
+            {
+                return;
+            }
+
+            GameStates[key] = stateJson;
+            await Clients.OthersInGroup(Group(sessionId)).SendAsync("GameState", stateJson);
+        }
+
         // ---- helpers ----
 
         /// <summary>The teacher, or a connection the teacher has granted the pen (SetBoardAccess).</summary>
@@ -723,6 +801,8 @@ namespace iucs.meettomanage.api.Hubs
                     CurrentSlide.TryRemove(StateKey(sessionId), out _);
                     CurrentTeacherActivity.TryRemove(StateKey(sessionId), out _);
                     PinnedParticipant.TryRemove(StateKey(sessionId), out _);
+                    GameTurns.TryRemove(StateKey(sessionId), out _);
+                    GameStates.TryRemove(StateKey(sessionId), out _);
                     foreach (var key in AnsweredQuestions.Keys.Where(k => k.StartsWith($"{StateKey(sessionId)}:", StringComparison.Ordinal)))
                     {
                         AnsweredQuestions.TryRemove(key, out _);
@@ -730,6 +810,13 @@ namespace iucs.meettomanage.api.Hubs
                 }
                 else
                 {
+                    // The child with the turn left: the game stays shared and waits for the next one.
+                    if (GameTurns.TryGetValue(StateKey(sessionId), out var turn) && turn.ConnectionId == Context.ConnectionId)
+                    {
+                        var waiting = new GameTurnState(null, null);
+                        GameTurns[StateKey(sessionId)] = waiting;
+                        await Clients.OthersInGroup(Group(sessionId)).SendAsync("GameTurn", waiting);
+                    }
                     await BroadcastRosterAsync(sessionId);
                 }
             }

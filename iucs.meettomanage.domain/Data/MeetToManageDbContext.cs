@@ -181,6 +181,10 @@ namespace iucs.meettomanage.domain.Data
         public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
         public DbSet<DataDeletionLog> DataDeletionLogs => Set<DataDeletionLog>();
 
+        // Phonics quest
+        public DbSet<QuestAttempt> QuestAttempts => Set<QuestAttempt>();
+        public DbSet<QuestPurchase> QuestPurchases => Set<QuestPurchase>();
+
         // "Ask a Doubt" chatbot
         public DbSet<ChatFaq> ChatFaqs => Set<ChatFaq>();
         public DbSet<ChatMessage> ChatMessages => Set<ChatMessage>();

@@ -217,6 +217,8 @@ namespace iucs.meettomanage.application.Services
             await Track<ChildSchedulePreference>(p => p.ChildId == childId, "ChildSchedulePreference", "Child schedule preferences");
             await Track<ProgressReport>(p => p.ChildId == childId, "ProgressReport", "Progress reports");
             await Track<StudentAward>(a => a.ChildId == childId, "StudentAward", "Gamification awards");
+            await Track<QuestAttempt>(a => a.ChildId == childId, "QuestAttempt", "Phonics quest progress");
+            await Track<QuestPurchase>(p => p.ChildId == childId, "QuestPurchase", "Phonics quest purchases");
             await Track<SessionAttendance>(a => a.ChildId == childId, "SessionAttendance", "Class attendance records");
             await Track<EngagementEvent>(e => e.ChildId == childId, "EngagementEvent", "Engagement/analytics events");
             // Only this child's OWN fee suspensions -- a family-wide one (ChildId null) is

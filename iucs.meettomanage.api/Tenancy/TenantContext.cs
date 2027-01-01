@@ -12,7 +12,10 @@ public sealed class TenantContext
     /// <summary>Whether the platform operator allows the bound tenant AI features.</summary>
     public bool AiEnabled { get; private set; } = true;
 
-    internal void Bind(Guid id, string code, string connectionString, bool aiEnabled = true)
+    /// <summary>Whether the platform operator has turned "Give turn" on for the bound tenant.</summary>
+    public bool GiveTurnEnabled { get; private set; }
+
+    internal void Bind(Guid id, string code, string connectionString, bool aiEnabled = true, bool giveTurnEnabled = false)
     {
         if (id == Guid.Empty || string.IsNullOrWhiteSpace(code) || string.IsNullOrWhiteSpace(connectionString))
             throw new ArgumentException("A complete tenant binding is required.");
@@ -23,6 +26,7 @@ public sealed class TenantContext
             return;
         }
         AiEnabled = aiEnabled;
+        GiveTurnEnabled = giveTurnEnabled;
         TenantId = id;
         TenantCode = code;
         ConnectionString = connectionString;

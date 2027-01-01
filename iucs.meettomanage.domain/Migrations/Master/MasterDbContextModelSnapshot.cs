@@ -1609,6 +1609,10 @@ namespace iucs.meettomanage.domain.Migrations.Master
                         .HasMaxLength(63)
                         .HasColumnType("character varying(63)");
 
+                    b.Property<bool>("GiveTurnEnabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("give_turn_enabled");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(200)
